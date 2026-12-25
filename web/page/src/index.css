@@ -1,0 +1,295 @@
+@import "tailwindcss";
+
+/* The page's one look (look.ts, docs/web.md section 5): grouped cards on
+   tinted greys, the system's own fonts, colour kept for what needs the
+   person. One palette, light and dark (data-scheme on the root element),
+   given to Tailwind as colours (bg-paper, text-ink2, text-done…) and fonts
+   (font-read for the agent's replies, font-ui, font-mono). */
+/* A touch screen. iOS Safari zooms the page into a field whose text is
+   under 16px as it takes focus, and leaves it zoomed: on touch screens a
+   field is 16px or more, "touch:text-base!" where it would be less. */
+@custom-variant touch (@media (pointer: coarse));
+/* A screen's own height and place, held to what shows above a phone's
+   keyboard while it is up (viewport.ts); else the whole screen. Not the
+   large viewport (lvh) in an app on the home screen: there it is taller
+   than the screen, and the message box went under its foot. */
+@utility h-app {
+  height: var(--app-h, 100dvh);
+}
+@utility top-app {
+  top: var(--app-top, 0px);
+}
+/* While the keyboard is up, nothing to keep clear of at the screen's foot. */
+@custom-variant keyboard (&:where([data-keyboard], [data-keyboard] *));
+/* A control drawn smaller than a finger: its target a whole 44 by 44
+   pixels, centred on it, as an overlay that moves nothing. The control must
+   be positioned ("relative" unless it is already). Not for rows stacked
+   closer than that, whose targets would overlap. */
+@utility hit {
+  &::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* One palette of tinted greys, every role from it, light and dark by the
+   system's setting or the one chosen (data-scheme); colour for status only
+   where the agent needs the person and as small marks. ink2 and ink3 are
+   text: each at least 4.5:1 on paper, card, sheet and wash (WCAG AA). */
+:root {
+  /* The page, cards on it, sheets over it, and the greys between. */
+  --paper: #f1f1f4;
+  --ink: #17181f;
+  --ink2: #4b4d57;
+  --ink3: #62646d;
+  --rule: rgb(40 42 60 / 0.12);
+  --wash: #ececf1;
+  --wash2: #e2e2e9;
+  --scrim: rgb(15 16 30 / 0.3);
+  --sheet: #f1f1f4;
+  --card: #ffffff;
+  --sheet-card: #ffffff;
+  /* What was the accent is ink, so colour never says "it worked". */
+  --link: var(--accent);
+  --accent: var(--ink);
+  --on-accent: var(--paper);
+  --accent-soft: var(--wash);
+  /* The logo's green fills only the one main action on a screen (New
+     agent, Send, an answer, Start agent, a sheet's button). */
+  --brand: #196b49;
+  --on-brand: #ffffff;
+  --shadow: none;
+  /* Status, as small marks; attn where the agent needs the person. */
+  --done: #237a35;
+  --work: #8a5f00;
+  --idle: #5f6170;
+  --block: #b42318;
+  --work-wash: rgb(194 138 0 / 0.14);
+  --block-wash: rgb(180 35 24 / 0.1);
+  --attn: #a8380a;
+  /* A diff's lines and counts, quietened. */
+  --add: #4e7a59;
+  --del: #a24f47;
+  --add-wash: rgb(60 130 80 / 0.07);
+  --del-wash: rgb(170 70 60 / 0.06);
+  --add-mark: rgb(60 130 80 / 0.16);
+  --del-mark: rgb(170 70 60 / 0.14);
+  --attn-wash: rgb(217 72 15 / 0.1);
+  --done-wash: rgb(47 158 68 / 0.12);
+  --idle-wash: #ececf1;
+  /* The system's own fonts (San Francisco on Apple's, Roboto on
+     Android), so nothing is downloaded. */
+  --read: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --ui: var(--read);
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, "Roboto Mono", monospace;
+  /* Your messages' bubble: a step further from the page than wash. */
+  --mine: #e4e4eb;
+}
+:root[data-scheme="dark"] {
+  --paper: #16171d;
+  --ink: #f2f2f5;
+  --ink2: #d0d1d8;
+  --ink3: #a9abb5;
+  --rule: rgb(230 232 255 / 0.1);
+  --wash: #2b2c37;
+  --wash2: #343542;
+  --scrim: rgb(0 0 0 / 0.55);
+  --sheet: #20212a;
+  --card: #20212a;
+  --sheet-card: #2b2c37;
+  --brand: #56d7a1;
+  --on-brand: #0e0d12;
+  --done: #69db7c;
+  --work: #ffd43b;
+  --idle: #9a9cab;
+  --block: #ff8a80;
+  --work-wash: rgb(255 212 59 / 0.14);
+  --block-wash: rgb(255 138 128 / 0.14);
+  --attn: #ff8a50;
+  --add: #86b391;
+  --del: #d39089;
+  --add-wash: rgb(134 179 145 / 0.08);
+  --del-wash: rgb(211 144 137 / 0.07);
+  --add-mark: rgb(134 179 145 / 0.2);
+  --del-mark: rgb(211 144 137 / 0.18);
+  --attn-wash: rgb(255 138 80 / 0.14);
+  --done-wash: rgb(105 219 124 / 0.14);
+  --idle-wash: #2b2c37;
+  --mine: #33343f;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-ink2: var(--ink2);
+  --color-ink3: var(--ink3);
+  --color-rule: var(--rule);
+  --color-wash: var(--wash);
+  --color-wash2: var(--wash2);
+  --color-scrim: var(--scrim);
+  --color-sheet: var(--sheet);
+  --color-done: var(--done);
+  --color-work: var(--work);
+  --color-idle: var(--idle);
+  --color-block: var(--block);
+  --color-attn: var(--attn);
+  --color-attn-wash: var(--attn-wash);
+  --color-add: var(--add);
+  --color-del: var(--del);
+  --color-add-wash: var(--add-wash);
+  --color-del-wash: var(--del-wash);
+  --color-add-mark: var(--add-mark);
+  --color-del-mark: var(--del-mark);
+  --color-work-wash: var(--work-wash);
+  --color-block-wash: var(--block-wash);
+  --color-done-wash: var(--done-wash);
+  --color-idle-wash: var(--idle-wash);
+  --color-sheet-card: var(--sheet-card);
+  --color-link: var(--link);
+  --color-card: var(--card);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-mine: var(--mine);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
+  --shadow-card: var(--shadow);
+  --font-read: var(--read);
+  --font-ui: var(--ui);
+  --font-mono: var(--mono);
+}
+
+@layer base {
+  /* The page never scrolls itself (its lists and chat do), so a pull down
+     past their top would only reload it, as Chrome on Android does, losing
+     the place and what is being written. */
+  html, body { background: var(--paper); color: var(--ink); font-family: var(--ui); -webkit-font-smoothing: antialiased; overscroll-behavior-y: none; }
+  /* Code reads character by character: no "=>" or "===" drawn as one sign. */
+  code, pre, kbd, .font-mono { font-variant-ligatures: none; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  button:not(:disabled) { cursor: pointer; }
+}
+
+@keyframes blink { 50% { opacity: 0; } }
+@keyframes busy { 0%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* The agent's replies: the interface's sans at one body size, 15; code and
+   tables on cards with a hairline. */
+@layer components {
+  .prose-chat { font-family: var(--read); font-size: 15px; line-height: 1.42; letter-spacing: -0.015em; font-optical-sizing: auto; overflow-wrap: anywhere; }
+  .prose-chat > * + * { margin-top: 0.6em; }
+  .prose-chat :is(h1, h2, h3, h4) { font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; }
+  .prose-chat h1 { font-size: 1.3em; }
+  .prose-chat h2 { font-size: 1.15em; }
+  .prose-chat :is(h3, h4) { font-size: 1.065em; }
+  /* Bullets drawn here, a 6px disc in the quiet grey: Safari on an
+     iPhone leaves ::marker in the text's colour. */
+  .prose-chat ul { list-style: none; padding-left: 1.1em; }
+  .prose-chat ul > li { position: relative; }
+  .prose-chat ul > li::before { content: ""; position: absolute; left: -0.85em; top: calc(0.5lh - 3px); width: 6px; height: 6px; border-radius: 50%; background: var(--ink3); }
+  .prose-chat ol { list-style: decimal; padding-left: 1.3em; }
+  .prose-chat li + li { margin-top: 4px; }
+  .prose-chat li::marker { color: var(--ink3); }
+  .prose-chat strong { font-weight: 600; }
+  /* Links in ink, so underlined to read as links. */
+  .prose-chat a { color: var(--accent); text-decoration: underline; text-decoration-color: var(--ink3); text-underline-offset: 3px; }
+  .prose-chat hr { border-color: var(--rule); }
+  .prose-chat blockquote { border-left: 2px solid var(--wash2); padding-left: 14px; color: var(--ink2); }
+  .prose-chat :not(pre) > code { font-family: var(--mono); font-size: 13px; background: var(--wash); border-radius: 4px; padding: 1px 4px; }
+  .prose-chat .code { background: var(--card); border: 0.5px solid var(--rule); border-radius: 12px; overflow: hidden; }
+  .prose-chat .code pre { font-family: var(--mono); font-size: 13px; line-height: 1.6; padding: 4px 12px 10px; overflow-x: auto; white-space: pre; overflow-wrap: normal; }
+  .prose-chat .code pre:first-child { padding-top: 10px; }
+
+  /* Code's syntax (Markdown.tsx, highlight.js's classes), in the palette's
+     colours, which follow light and dark. */
+  .prose-chat .code :is(.hljs-comment, .hljs-quote) { color: var(--ink3); font-style: italic; }
+  .prose-chat .code :is(.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type, .hljs-doctag) { color: var(--accent); }
+  .prose-chat .code :is(.hljs-string, .hljs-regexp, .hljs-symbol, .hljs-char, .hljs-addition) { color: var(--done); }
+  .prose-chat .code :is(.hljs-number, .hljs-literal) { color: var(--work); }
+  .prose-chat .code :is(.hljs-title, .hljs-section, .hljs-name, .hljs-attr, .hljs-attribute) { color: var(--link); }
+  .prose-chat .code :is(.hljs-meta, .hljs-variable, .hljs-template-variable) { color: var(--ink2); }
+  .prose-chat .code .hljs-deletion { color: var(--block); }
+
+  /* Tables (Table.tsx): on a card, whole words, a readable width per
+     column, and sideways scrolling, with a shadow on the side that hides
+     more. */
+  .prose-chat .table-box {
+    --shade: rgb(0 0 0 / 0.16);
+    --paper: var(--card);
+    overflow-x: auto; overflow-wrap: normal; font-family: var(--ui); font-size: 14px; line-height: 1.45;
+    border: 1px solid var(--rule); border-radius: 12px;
+    background:
+      linear-gradient(to right, var(--paper) 30%, transparent) left / 2rem 100% no-repeat local,
+      linear-gradient(to left, var(--paper) 30%, transparent) right / 2rem 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, var(--shade), transparent) left / 0.75rem 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, var(--shade), transparent) right / 0.75rem 100% no-repeat scroll;
+    background-color: var(--card);
+  }
+  .prose-chat table { border-collapse: separate; border-spacing: 0; min-width: 100%; }
+  .prose-chat th, .prose-chat td { padding: 7px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
+  .prose-chat tr:last-child td { border-bottom: 0; }
+  .prose-chat th { font-size: 12.5px; font-weight: 600; letter-spacing: 0; color: var(--ink2); background: var(--wash); }
+  .prose-chat td { font-variant-numeric: tabular-nums; }
+  .prose-chat tr > :first-child { font-weight: 600; }
+  .prose-chat .cell { width: max-content; max-width: 16em; overflow-wrap: break-word; }
+  /* The first column is narrower whether pinned or not: pinning must not
+     change the width it is decided by. */
+  .prose-chat tr > :first-child .cell { max-width: 10em; }
+  /* A table wider than the screen keeps its first column in view. */
+  .prose-chat .pinned tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); padding-left: 10px; box-shadow: inset -1px 0 0 var(--rule); }
+  .prose-chat .pinned th:first-child { background: var(--wash); }
+  .prose-chat .pinned tr > :first-child .cell { padding-right: 4px; }
+  :root[data-scheme="dark"] .prose-chat .table-box { --shade: rgb(255 255 255 / 0.14); }
+  /* An edge that hides more fades the columns under it, so that the one
+     cut there reads as going on (Table.tsx sets data-right and data-left);
+     the left one starts after the column held. Inside the table's border. */
+  .prose-chat .table-wrap { position: relative; --paper: var(--card); --edge: 1px; --edge-y: 1px; --round: 11px; }
+  .prose-chat .table-wrap .table-box { background-image: none; }
+  .prose-chat .table-wrap::before, .prose-chat .table-wrap::after {
+    content: ""; position: absolute; z-index: 2; top: var(--edge-y); bottom: var(--edge-y); width: 2.75rem; pointer-events: none; opacity: 0; transition: opacity 0.15s;
+  }
+  .prose-chat .table-wrap::after { right: var(--edge); background: linear-gradient(to right, transparent, var(--paper) 85%); border-radius: 0 var(--round) var(--round) 0; }
+  .prose-chat .table-wrap::before { left: calc(var(--held) + var(--edge)); width: 1rem; background: linear-gradient(to left, transparent, var(--paper)); }
+  .prose-chat .table-wrap[data-right]::after, .prose-chat .table-wrap[data-left]::before { opacity: 1; }
+
+  /* Words found in the chat (Find.tsx): every match, and the one shown. */
+  ::highlight(find) { background-color: color-mix(in srgb, var(--work) 28%, transparent); }
+  ::highlight(find-current) { background-color: var(--work); color: var(--paper); }
+
+  /* While a reply streams, a cursor follows its last word; after a code
+     block or a table, it waits under it (Chat.tsx). */
+  .cursor { display: inline-block; width: 9px; height: 1.1em; border-radius: 2px; background: var(--accent); animation: blink 1s steps(2) infinite; }
+  .cursor.after-text { display: none; }
+  .prose-chat.writing:has(> :last-child:is(.code, div, table, hr, blockquote)) ~ .cursor { display: inline-block; }
+  .prose-chat.writing > :is(p, h1, h2, h3, h4):last-child::after,
+  .prose-chat.writing > :is(ul, ol):last-child > li:last-child::after {
+    content: ""; display: inline-block; width: 9px; height: 1.1em; border-radius: 2px; margin-left: 2px; vertical-align: -3px;
+    background: var(--accent); animation: blink 1s steps(2) infinite;
+  }
+
+  /* The notice line under a chat's header: one paragraph, figures in ink. */
+  .notice p + p { margin-top: 2px; }
+  .notice strong { color: var(--ink); font-weight: 600; }
+}
+
+/* Windows' high contrast (forced colours) paints every background over and
+   drops shadows, Tailwind's rings among them. So what a fill or a ring
+   draws (buttons, the switch, segments, bubbles, menus; marked edge) is
+   outlined there instead, and what is chosen or on is in the system's
+   highlight. Unlayered, so as to come after the page's own colours. */
+@media (forced-colors: active) {
+  .edge:not(:focus-visible) { outline: 1px solid; outline-offset: -1px; }
+  .edge[aria-pressed="true"],
+  [role="switch"][aria-checked="true"] { forced-color-adjust: none; background-color: Highlight; color: HighlightText; }
+  [role="switch"] > span { forced-color-adjust: none; background-color: ButtonText; box-shadow: none; }
+  [role="switch"][aria-checked="true"] > span { background-color: HighlightText; }
+}

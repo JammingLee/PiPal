@@ -1,0 +1,193 @@
+{
+  "about": "A client taking a snapshot (channel.proto Snapshot; session.ts applySnapshot) keeps the entries it holds, since an entry never changes, adds the snapshot's after them, and takes everything else from the snapshot: the leaf, Live, requests, the rest. Here the client held u1, a1, the call c2 and a reply in Live; pircd restarted meanwhile and its snapshot holds only the latest entries (c2, x2), the call ended, the reply gone. The client's path is whole again (u1 to x2) with nothing fetched, and the running tool and live reply are gone.",
+  "holder": "client",
+  "steps": [
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "u1",
+              "user": {
+                "text": "Fix the test",
+                "from": 1
+              }
+            },
+            {
+              "id": "a1",
+              "parent": "u1",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "Fixed."
+                  }
+                ],
+                "stopReason": 1
+              }
+            },
+            {
+              "id": "c2",
+              "parent": "a1",
+              "call": {
+                "name": "Bash",
+                "kind": 6,
+                "summary": "make",
+                "input": "make"
+              }
+            }
+          ],
+          "live": {
+            "replies": [
+              {
+                "id": "r1",
+                "agent": {
+                  "blocks": [
+                    {
+                      "kind": 1,
+                      "text": "Mak"
+                    }
+                  ]
+                }
+              }
+            ],
+            "tools": {
+              "c2": {
+                "status": 2
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "snapshot": {
+        "entries": [
+          {
+            "id": "c2",
+            "parent": "a1",
+            "call": {
+              "name": "Bash",
+              "kind": 6,
+              "summary": "make",
+              "input": "make"
+            }
+          },
+          {
+            "id": "x2",
+            "parent": "c2",
+            "result": {
+              "callId": "c2",
+              "status": 3,
+              "output": "ok"
+            }
+          }
+        ],
+        "leaf": "x2",
+        "live": {},
+        "info": {
+          "sessionId": "s1",
+          "agent": {
+            "id": "claude-code",
+            "name": "Claude Code",
+            "version": "2.1.341",
+            "adapterVersion": "0.7.0"
+          },
+          "folder": "/work/app",
+          "startedAt": "1796900000000",
+          "state": {
+            "status": 2
+          },
+          "deliveries": [
+            2,
+            3,
+            4
+          ]
+        }
+      }
+    },
+    {
+      "state": {
+        "info": {
+          "sessionId": "s1",
+          "agent": {
+            "id": "claude-code",
+            "name": "Claude Code",
+            "version": "2.1.341",
+            "adapterVersion": "0.7.0"
+          },
+          "folder": "/work/app",
+          "startedAt": "1796900000000",
+          "state": {
+            "status": 2
+          },
+          "deliveries": [
+            2,
+            3,
+            4
+          ]
+        },
+        "entries": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the test",
+              "from": 1
+            }
+          },
+          {
+            "id": "a1",
+            "parent": "u1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "Fixed."
+                }
+              ],
+              "stopReason": 1
+            }
+          },
+          {
+            "id": "c2",
+            "parent": "a1",
+            "call": {
+              "name": "Bash",
+              "kind": 6,
+              "summary": "make",
+              "input": "make"
+            }
+          },
+          {
+            "id": "x2",
+            "parent": "c2",
+            "result": {
+              "callId": "c2",
+              "status": 3,
+              "output": "ok"
+            }
+          }
+        ],
+        "leaf": "x2",
+        "live": {}
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "u1"
+          },
+          {
+            "id": "a1"
+          },
+          {
+            "id": "c2",
+            "result": "x2"
+          }
+        ],
+        "missing": ""
+      }
+    }
+  ]
+}

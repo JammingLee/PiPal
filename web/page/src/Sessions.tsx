@@ -1,0 +1,969 @@
+// The live sessions, by host, then by the tmux session or herdr workspace
+// they run in, each closed until opened, the most recent first; or one
+// host's, or one group's, on a page of its own; or, with a search, every
+// session there that matches. Each shows pi's name for it, its window's
+// above it, when it last had a message, and whether it has news: finished
+// since it was last open here.
+import { memo, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { rank } from "../../core/fuzzy.ts";
+import type { PendingHostView, SessionView } from "../../core/view.ts";
+import { JoinRequests } from "./Hosts.tsx";
+import { useLayer } from "./layer.ts";
+import { screenKeyboard } from "./viewport.ts";
+import { launchable, LaunchSheet } from "./Launch.tsx";
+import { connected, type Launcher, launchPlaces, unavailable, unlaunchable } from "./beside.ts";
+import { AgentMark, agentTile, markOf } from "./agents.tsx";
+import { Icon } from "./icons.tsx";
+import { Marked } from "./Marked.tsx";
+import { resubscribe } from "./Notify.tsx";
+import { free, useKey, useKeys } from "./keys.ts";
+import { compare, nextWaiting, Starts } from "../../core/order.ts";
+import { markSeen, markUnseen, onSeen, withNews } from "./seen.ts";
+import { live } from "./live.ts";
+import type { Run } from "./chat.ts";
+import { announce } from "./announce.ts";
+import { Actions } from "./SessionSheets.tsx";
+import { type RowAct, RowMenu, RowSheet, rowItems } from "./RowMenu.tsx";
+import { useHold } from "./update.ts";
+import { ago, details, title, where } from "./names.ts";
+import { useNow } from "./time.ts";
+import { useRoving } from "./roving.ts";
+import { foldSaid, rowSaid } from "./listsaid.ts";
+import { usageSaid } from "./usage.ts";
+import { asks, counted } from "./Status.tsx";
+import type { Listing } from "./listing.ts";
+import { Invite } from "./Invite.tsx";
+import { hostedMode } from "./mode.ts";
+
+// Which hosts and groups are folded, kept in this browser only. Everything
+// starts open.
+const FOLDED_KEY = "pirc.sessions.folded";
+
+function loadFolded(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "[]") as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveFolded(folded: Set<string>): void {
+  try {
+    localStorage.setItem(FOLDED_KEY, JSON.stringify([...folded]));
+  } catch {
+    // Not kept; it still works for this visit.
+  }
+}
+
+interface Group {
+  name: string;
+  number: number;
+  sessions: SessionView[];
+}
+
+// A host's sessions by the tmux session or herdr workspace they run in;
+// those outside one come after, ungrouped. All in one says nothing, so
+// they are listed as if ungrouped.
+function groups(list: SessionView[], order: (a: SessionView, b: SessionView) => number): { groups: Group[]; loose: SessionView[] } {
+  const by = new Map<string, Group>();
+  const loose: SessionView[] = [];
+  for (const s of list) {
+    const g = s.place?.group;
+    if (!g) {
+      loose.push(s);
+      continue;
+    }
+    const group = by.get(g) ?? { name: g, number: s.place?.groupNumber ?? Infinity, sessions: [] };
+    group.sessions.push(s);
+    by.set(g, group);
+  }
+  if (by.size === 1 && loose.length === 0) return { groups: [], loose: list.slice().sort(order) };
+  for (const g of by.values()) g.sessions.sort(order);
+  return {
+    groups: [...by.values()].sort((a, b) => a.number - b.number || a.name.localeCompare(b.name)),
+    loose: loose.sort(order),
+  };
+}
+
+// The one tmux session or herdr workspace all of these run in, if so:
+// then a host's list shows no group headers, and its own offers a new
+// agent there.
+function oneGroup(list: SessionView[]): string | undefined {
+  const names = new Set(list.map((s) => s.place?.group));
+  const [only] = names;
+  return names.size === 1 && only ? only : undefined;
+}
+
+// What a search reads: the title, the first message, where it runs, its
+// folder and model, and the latest message. A result marks what matched in
+// the two it shows, the title and where it runs.
+const searched = (s: SessionView) => `${title(s)} ${s.first ?? ""} ${where(s)} ${details(s)} ${s.last?.text ?? ""}`;
+
+// Kept while the page is open, across visits to a chat.
+const STARTS = new Starts();
+
+const hostOf = (s: SessionView) => s.hostLabel || s.hostname;
+
+// What a list shows: every session, one host's, or one group's of a host.
+export interface Scope {
+  host?: string;
+  group?: string;
+}
+
+// Where a scope's list lives: /, /h/<host>, /h/<host>/<group>.
+export function scopePath(scope: Scope): string {
+  if (!scope.host) return "/";
+  return `/h/${encodeURIComponent(scope.host)}${scope.group ? `/${encodeURIComponent(scope.group)}` : ""}`;
+}
+
+// The counts a list can be narrowed to (counted).
+type Counted = "asking" | "working" | "done";
+
+// Drawn again only when what it is given changes: not for each word of a
+// reply in the chat beside it.
+export const Sessions = memo(function Sessions(p: { sessions: SessionView[]; launchers?: Launcher[]; listing?: Listing; pendingHosts?: PendingHostView[]; scope: Scope; open: (id: string) => void; go: (scope: Scope) => void; selected?: string; settings?: () => void; inSettings?: boolean; wide?: boolean }) {
+  const { host, group } = p.scope;
+  const [query, setQuery] = useState("");
+  useHold(query !== "");
+  const [closed, setClosed] = useState(loadFolded);
+  // A session read in the chat beside it is marked read here at once.
+  const [, seen] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => onSeen(seen), []);
+  const now = useNow();
+  // Where a new agent may open, while its sheet is up.
+  const [beside, setBeside] = useState<{ places: SessionView[]; unable: string[]; why: Record<string, string> }>();
+  useEffect(() => void resubscribe(), []);
+  // Back from Settings, focus returns to its button, if nothing else has it.
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const wasInSettings = useRef(p.inSettings);
+  useEffect(() => {
+    if (wasInSettings.current && !p.inSettings && (document.activeElement === document.body || !document.activeElement)) settingsButton.current?.focus({ preventScroll: true });
+    wasInSettings.current = p.inSettings;
+  }, [p.inSettings]);
+  const launching = useLayer(beside !== undefined, () => setBeside(undefined));
+  // A row's menu: at the pointer (at), or held on a touch screen, a sheet;
+  // then, as a sheet, the action picked from it that asks first.
+  const [rowMenu, setRowMenu] = useState<{ id: string; at?: { x: number; y: number }; mode?: "rename" | "stop" | "launch" }>();
+  const rowLayer = useLayer(rowMenu !== undefined && rowMenu.at === undefined, () => setRowMenu(undefined));
+  const [notice, setNotice] = useState<{ text: string; bad?: boolean }>();
+  useEffect(() => {
+    if (!notice) return;
+    announce(notice.text, notice.bad);
+    const t = setTimeout(() => setNotice(undefined), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
+  const menuOf = (s: SessionView, at?: { x: number; y: number }) => {
+    if (!at) rowLayer.show();
+    setRowMenu({ id: s.id, at });
+  };
+  const rowSession = rowMenu && p.sessions.find((s) => s.id === rowMenu.id);
+  const run = (id: string): Run => async (name, body) => {
+    try {
+      const r = await live.command(id, name, body);
+      if (!r.ok) setNotice({ text: `${r.code}: ${r.message}`, bad: true });
+      return r;
+    } catch (e) {
+      setNotice({ text: (e as Error).message, bad: true });
+      return undefined;
+    }
+  };
+  const pick = (act: RowAct) => {
+    const s = rowSession;
+    if (!s || !rowMenu) return;
+    const sheet = rowMenu.at === undefined;
+    if (act === "rename" || act === "stop" || act === "launch") {
+      if (!sheet) rowLayer.show();
+      setRowMenu({ id: s.id, mode: act });
+      return;
+    }
+    if (sheet) rowLayer.close();
+    else setRowMenu(undefined);
+    if (act === "read" && s.last) markSeen(s.id, s.last.at);
+    if (act === "unread" && s.last) markUnseen(s.id, s.last.at);
+    if (act === "abort") void run(s.id)("abort", {});
+    if (act === "mute" || act === "unmute") void run(s.id)("mute", { muted: act === "mute" });
+  };
+  // From a group's plus, beside its newest pi that can; from the counts,
+  // beside one of the list's, chosen in the sheet.
+  // With [launchers], also through those machines' launchers, after their
+  // groups (beside.ts).
+  const launchFrom = (sessions: SessionView[], launchers: SessionView[] = []) => {
+    launching.show();
+    const away = launchersAway.filter((l) => sessions.some((s) => hostOf(s) === hostOf(l)));
+    setBeside({ places: launchPlaces(sessions, launchers), unable: unlaunchable(sessions, [...launchers, ...away]), why: unavailable(sessions, away) });
+  };
+  const news = withNews(p.sessions);
+  const starts = STARTS.update(p.sessions);
+  const order = compare(starts, title);
+  const shown = p.sessions.filter((s) => (!host || hostOf(s) === host) && (!group || s.place?.group === group));
+  // The launchers of the machines in view (none on a group's page), each a
+  // way to start agents there; a machine with one and no sessions is
+  // listed as having none.
+  const launchers = group ? [] : (p.launchers ?? []).filter((l) => !host || hostOf(l.session) === host);
+  const liveLaunchers = connected(launchers);
+  // Launchers connected that cannot start agents, and say why.
+  const launchersAway = launchers.filter((l) => !l.offlineSince && l.session.launcherUnavailable).map((l) => l.session);
+  const launcherOf = (h: string) => launchers.find((l) => hostOf(l.session) === h);
+  const startOn = (h: string) => connected(launchers.filter((l) => hostOf(l.session) === h));
+  // Each session once (counted), so that they add up.
+  const working = shown.filter((s) => counted(s, news.has(s.id)) === "working").length;
+  const asking = shown.filter((s) => counted(s, news.has(s.id)) === "asking").length;
+  const fresh = shown.filter((s) => counted(s, news.has(s.id)) === "done").length;
+  // A count tapped shows only its sessions, under their hosts and groups,
+  // all unfolded; tapped again, or "in all", shows every one. Kept while
+  // the list is, and dropped when its count is down to none, so that the
+  // list is never empty for it.
+  const [only, setOnly] = useState<Counted>();
+  // Adding a host, from the filter's menu.
+  const [adding, setAdding] = useState(false);
+  const addLayer = useLayer(adding, () => setAdding(false));
+  // The title and counts give way to a line of what asks, a search and
+  // a filter: beside the chat at the top, on a phone floating at the foot
+  // (Dock), where Search shows the field.
+  const [searching, setSearching] = useState(false);
+  // While searching with the screen's keyboard up, the buttons at the foot
+  // give the matches their room: Android's keyboard leaves them showing.
+  const [searchKeyboard, setSearchKeyboard] = useState(false);
+  useEffect(() => {
+    const v = window.visualViewport;
+    if (!searching || !v) return setSearchKeyboard(false);
+    const fit = () => setSearchKeyboard(screenKeyboard());
+    fit();
+    v.addEventListener("resize", fit);
+    return () => v.removeEventListener("resize", fit);
+  }, [searching]);
+  // Searching is a step in the history, so that the phone's back closes it.
+  const searchLayer = useLayer(searching, () => {
+    setSearching(false);
+    setQuery("");
+  });
+  const openSearch = () => {
+    if (!searching) {
+      searchLayer.show();
+      setSearching(true);
+    }
+    requestAnimationFrame(() => search.current?.querySelector("input")?.focus());
+  };
+  const closeSearch = () => {
+    setQuery("");
+    if (searching) searchLayer.close();
+  };
+  const filter = only && { asking, done: fresh, working }[only] > 0 ? only : undefined;
+  const listedHere = filter ? shown.filter((s) => counted(s, news.has(s.id)) === filter) : shown;
+  // What is folded while a count shows, starting with nothing.
+  const [shut, setShut] = useState<Set<string>>(new Set());
+  const choose = (c: Counted | undefined) => {
+    setOnly(c === filter ? undefined : c);
+    setShut(new Set());
+  };
+  // A fold chosen here is kept: closed (its key) or opened ("+" and its
+  // key). Otherwise everything starts open but a group whose
+  // sessions have all been quiet for a week.
+  const isOpen = (key: string, quiet = false) => (filter ? !shut.has(key) : closed.has(key) ? false : closed.has(`+${key}`) ? true : !quiet);
+  const toggle = (key: string, quiet = false) => {
+    if (filter) {
+      const next = new Set(shut);
+      if (!next.delete(key)) next.add(key);
+      return setShut(next);
+    }
+    const open = isOpen(key, quiet);
+    const next = new Set(closed);
+    next.delete(key);
+    next.delete(`+${key}`);
+    if (open) next.add(key);
+    else if (quiet) next.add(`+${key}`);
+    setClosed(next);
+    saveFolded(next);
+  };
+  const hosts = new Map<string, SessionView[]>();
+  for (const s of listedHere) hosts.set(hostOf(s), [...(hosts.get(hostOf(s)) ?? []), s]);
+  // The machines with a launcher and no sessions, but for a count shown.
+  const empty = filter ? [] : launchers.filter((l) => !hosts.has(hostOf(l.session)));
+  const why = (h: string, l: Launcher) => setNotice({ text: l.offlineSince ? `Can't start agents on ${h}: it has been offline since ${since(l.offlineSince, now)}.` : `Can't start agents on ${h}: ${l.session.launcherUnavailable}`, bad: true });
+  const found = useMemo(() => (query.trim() ? rank(query, listedHere, searched) : []),
+    // listedHere is derived from these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [query, p.sessions, host, group, filter]);
+  const row = (s: SessionView, window?: string) => <Row key={s.id} session={s} window={window} open={p.open} menu={menuOf} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={p.wide} />;
+  const box = useRef<HTMLDivElement>(null);
+  const lines = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLDivElement>(null);
+  useRoving(lines);
+  // j and k move through the rows shown, Enter opening one as a click
+  // would; n opens the next session waiting. Not while the list is hidden
+  // behind a chat.
+  const keys = useKeys();
+  useKey(keys, (e) => {
+    if (!free(e) || !["j", "k", "n"].includes(e.key)) return;
+    const root = box.current;
+    if (!root || root.offsetParent === null) return;
+    e.preventDefault();
+    if (e.key === "n") {
+      const s = nextWaiting(shown, news, order, p.selected);
+      if (s) p.open(s.id);
+      return;
+    }
+    const rows = [...root.querySelectorAll<HTMLElement>("[data-row]")];
+    if (rows.length === 0) return;
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    const from = at >= 0 ? at : rows.findIndex((r) => r.getAttribute("aria-current"));
+    const to = from < 0 ? (e.key === "j" ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, from + (e.key === "j" ? 1 : -1)));
+    rows[to].focus();
+  });
+  // / goes to the search, shown first where it hides.
+  useKey(keys, (e) => {
+    if (e.key !== "/" || !free(e)) return;
+    const root = box.current;
+    if (!root || root.offsetParent === null || shown.length === 0) return;
+    e.preventDefault();
+    openSearch();
+  });
+  // ? opens Settings, which lists the keys; even with a chat over the list.
+  useKey(keys, (e) => {
+    if (e.key !== "?" || !free(e) || !p.settings || p.inSettings) return;
+    e.preventDefault();
+    p.settings();
+  });
+  const up: Scope | undefined = group ? { host } : host ? {} : undefined;
+  // Enter opens the best match; Escape clears the search, then hides it.
+  const searchKeys = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && found[0]) p.open(found[0].item.id);
+    if (e.key !== "Escape") return;
+    // The search's own step answers Escape once nothing is typed.
+    if (query) e.stopPropagation();
+    else if (!searching) return;
+    else e.preventDefault();
+    if (query) setQuery("");
+    else closeSearch();
+  };
+  // What both trees show: hosts asking to join and a launcher's update;
+  // the list while it comes, or none; the sheets and menus over it.
+  const joined = (
+    <>
+      <JoinRequests hosts={p.pendingHosts ?? []} />
+      {host && !group && launcherOf(host)?.session.updateAvailable && (
+        <p className="mb-1 rounded-xl bg-wash px-3.5 py-2.5 text-[14px] text-ink2 mx-3">
+          PiRC {launcherOf(host)!.session.updateAvailable} is available on {host} · run <code className="font-mono text-ink">pi update</code> there ·{" "}
+          <a className="text-ink underline decoration-ink3 underline-offset-[3px]" href="https://github.com/pirc-dev/pirc/releases" target="_blank" rel="noopener noreferrer">What's new</a>
+        </p>
+      )}
+    </>
+  );
+  const none = (
+    <>
+      {/* None yet is not none: grey rows while the list comes, and
+          nothing while the relay is out of reach (the banner says why). */}
+      {shown.length === 0 && p.listing === "loading" && <Pending />}
+      {shown.length === 0 && host && !group && launcherOf(host) && (
+        <div className="flex flex-col items-start gap-2.5 px-8 py-16">
+          <h2 className="font-read text-2xl">No agents running</h2>
+          <p className="font-read leading-relaxed text-ink2">{off(launcherOf(host)!) ? startsWord(launcherOf(host)!, now) : `Start one on ${host}.`}</p>
+          <button
+            className={`mt-2 h-11 px-5 text-[15.5px] font-semibold rounded-[14px] bg-accent text-on-accent ${off(launcherOf(host)!) ? "opacity-40" : ""}`}
+            aria-label={off(launcherOf(host)!) ? `New agent on ${host}, unavailable: ${unavailableWord(launcherOf(host)!, now)}` : `New agent on ${host}`}
+            onClick={() => (off(launcherOf(host)!) ? why(host, launcherOf(host)!) : launchFrom([], startOn(host)))}
+          >
+            New agent
+          </button>
+        </div>
+      )}
+      {shown.length === 0 && (p.listing ?? "listed") === "listed" && !(host && launcherOf(host)) && empty.length === 0 && (
+        <div className="flex flex-col gap-2.5 px-8 py-20">
+          <h2 className="font-read text-2xl">{host ? `No sessions ${group ? `in ${group}` : `on ${host}`} now.` : "No sessions are running."}</h2>
+          {!host && <p className="max-w-[30ch] font-read leading-relaxed text-ink2">Start pi with the PiRC extension on any of your machines and it appears here.</p>}
+        </div>
+      )}
+    </>
+  );
+  const overlays = (
+    <>
+      {adding && <Invite role="host" close={addLayer.close} />}
+      {beside && <LaunchSheet beside={beside.places[0]} places={beside.places} unable={beside.unable} why={beside.why} close={launching.close} open={p.open} />}
+      {rowMenu && rowSession && (rowMenu.mode
+        ? <Actions session={rowSession} run={run(rowSession.id)} close={rowLayer.close} say={(text) => setNotice({ text })} open={p.open} start={rowMenu.mode} />
+        : rowMenu.at
+        ? <RowMenu session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true)} at={rowMenu.at} pick={pick} close={(refocus) => {
+          setRowMenu(undefined);
+          if (refocus) document.querySelector<HTMLElement>(`[data-row="${CSS.escape(rowSession.id)}"]`)?.focus();
+        }} />
+        : <RowSheet session={rowSession} items={rowItems(rowSession, news.has(rowSession.id), true)} pick={pick} close={rowLayer.close} />)}
+      {notice && (
+        <div role="presentation" className={`edge fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-md rounded-xl px-4 py-2.5 text-[14px] shadow-[0_8px_30px_rgb(0_0_0/0.18)] ring-1 ring-rule ${notice.bad ? "bg-card text-block" : "bg-card text-ink"}`} onClick={() => setNotice(undefined)}>
+          {notice.text}
+        </div>
+      )}
+    </>
+  );
+  const dense = p.wide ?? false;
+  const label = { asking: "Asking", done: "New", working: "Working" };
+  // On a phone, a folder's sessions on a card of their own, a rule
+  // between each, as Settings' lists are.
+  // Beside the chat, the same a size smaller.
+  const card = `overflow-hidden bg-card [&>li+li]:before:absolute [&>li+li]:before:top-0 [&>li+li]:before:h-px [&>li+li]:before:origin-top [&>li+li]:before:scale-y-50 [&>li+li]:before:bg-rule [&>li+li]:before:content-[''] ${dense ? "mx-2.5 mb-2 rounded-[14px] [&>li+li]:before:right-3 [&>li+li]:before:left-[52px]" : "mx-3.5 mb-2.5 rounded-[22px] [&>li+li]:before:right-4 [&>li+li]:before:left-[60px]"}`;
+  const flat = (sessions: SessionView[]) => <ul className={card}>{sessions.slice().sort(order).map((s) => row(s))}</ul>;
+  const quiet = (list: SessionView[]) => list.every((s) => !counted(s, news.has(s.id)) && now - recent(s) > QUIET_MS);
+  // A new agent from a heading: on a computer, shown while the heading is
+  // pointed at or has the focus; on a touch screen, always.
+  const plus = (sessions: SessionView[], at: string, from: SessionView[] = []) => (launchable(sessions) ?? from[0]) && (
+    <button
+      className={`grid flex-none place-items-center text-ink3 hover:text-ink ${dense ? "size-7 opacity-0 group-focus-within/h:opacity-100 group-hover/h:opacity-100 [@media(hover:none)]:opacity-100" : "size-11"}`}
+      onClick={() => launchFrom(sessions, from)}
+      aria-label={`New agent in ${at}`}
+      title={`New agent in ${at}`}
+    >
+      <span className={`grid place-items-center rounded-full ring-[1.5px] ring-current ${dense ? "size-[17px]" : "size-[21px]"}`} aria-hidden="true"><Icon name="plus" className={dense ? "size-2.5" : "size-3"} /></span>
+    </button>
+  );
+  // A host's or group's name, which folds it; folded, how many it hides.
+  // On a phone, as Rex's: the host's name large, a folder's small and
+  // grey, each with its plus and a chevron at the end; folded, a dot for
+  // what needs you inside, and a host's count.
+  const fold = (key: string, name: string, list: SessionView[], host: boolean, add?: React.ReactNode, still = false) => {
+    const open = isOpen(key, still);
+    const flip = () => toggle(key, still);
+    // A host's name stays at the top while its sessions scroll under it,
+    // on the page's paper, until the next host's pushes it off. Beside
+    // the chat, the same a size smaller.
+    return (
+      <div data-line className={`group/h flex items-center ${dense ? "pr-1.5" : "pr-2"} ${host ? `sticky top-0 z-[5] bg-paper ${dense ? "mt-2 min-h-9 pl-5" : "mt-3 min-h-12 pl-6"}` : dense ? "min-h-8 pl-5" : "min-h-11 pl-6"}`}>
+        <button
+          className={`flex min-w-0 flex-1 items-center gap-2 self-stretch text-left ${host ? `${dense ? "text-[15px]" : "text-[18px]"} font-semibold tracking-[-0.015em] text-ink` : `${dense ? "text-[13px]" : "text-[14.5px]"} text-ink3`}`}
+          onClick={flip}
+          aria-expanded={open}
+          aria-label={foldSaid(name, { ...tally(list, news), sessions: list.length })}
+        >
+          <span className="truncate">{name}</span>
+          {!open && <Hint sessions={list} news={news} />}
+          {!open && host && <span className={`${dense ? "text-[12px]" : "text-[13px]"} font-normal text-ink3 tabular-nums`}>{list.length}</span>}
+        </button>
+        {add}
+        <button className={`grid flex-none place-items-center text-ink3 ${dense ? "size-7" : "size-11"}`} onClick={flip} tabIndex={-1} aria-hidden="true">
+          <svg viewBox="0 0 24 24" className={`${dense ? "size-[15px]" : "size-[18px]"} fill-none stroke-current stroke-[1.7] transition-transform ${open ? "rotate-90" : ""}`}><path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
+      </div>
+    );
+  };
+  const pad = dense ? "px-4" : "px-4";
+  const latest = (list: readonly SessionView[]) => Math.max(0, ...list.map(recent));
+  const machines = [...hosts.entries(), ...empty.map((l) => [hostOf(l.session), [] as SessionView[]] as const)].sort(([a, x], [b, y]) => latest(y) - latest(x) || a.localeCompare(b)).map(([h, list]) => {
+    const idle = list.length === 0 && launcherOf(h);
+    if (idle) {
+      return (
+        <section key={h}>
+          <h2 className={dense ? "mt-2 pl-5 text-[15px] leading-9 font-semibold tracking-[-0.015em]" : "mt-3 pl-6 text-[18px] leading-[48px] font-semibold tracking-[-0.015em]"}>{h}</h2>
+          <p className={`${pad} ${dense ? "pl-5 text-[12.5px]" : "pl-6 text-[14px]"} pb-1 text-ink3`}>
+            {off(idle)
+              ? `Can't start one: ${unavailableWord(idle, now)}`
+              : <>No agents. <button className="text-accent hover:underline font-medium underline decoration-ink3 underline-offset-[3px]" onClick={() => launchFrom([], startOn(h))} aria-label={`Start an agent on ${h}`}>Start one</button></>}
+          </p>
+        </section>
+      );
+    }
+    const hostKey = `h:${h}`;
+    const { groups: gs, loose } = groups(list, order);
+    return (
+      <section key={h}>
+        {fold(hostKey, h, list, true, oneGroup(list) ? plus(list, oneGroup(list)!, startOn(h)) : undefined)}
+        {isOpen(hostKey) && (
+          <>
+            {/* Those in no folder first, straight under the host's name,
+                so that they read as the host's own rather than the last
+                folder's. */}
+            {loose.length > 0 && flat(loose)}
+            {gs.map((g) => {
+              const key = `g:${h}/${g.name}`;
+              return (
+                <div key={g.name}>
+                  {fold(key, g.name, g.sessions, false, plus(g.sessions, g.name), !dense && quiet(g.sessions))}
+                  {isOpen(key, !dense && quiet(g.sessions)) && flat(g.sessions)}
+                </div>
+              );
+            })}
+          </>
+        )}
+      </section>
+    );
+  });
+  const results = (
+    <>
+      <p className={`${dense ? "px-4 pt-2" : "px-6 pt-1"} pb-1.5 text-[12.5px] text-ink3`}>
+        {found.length === 0 ? `No session matches “${query.trim()}”` : `${found.length} ${found.length === 1 ? "match" : "matches"}, best first`}
+      </p>
+      <ul className={card}>{found.map(({ item: s, match }) => <Row key={s.id} session={s} open={p.open} menu={menuOf} matched={new Set(match.positions)} news={news.has(s.id)} now={now} selected={s.id === p.selected} dense={dense} at={placeOf(s)} />)}</ul>
+    </>
+  );
+  const everyone = (
+    <>
+      <p className="px-6 pt-1 pb-1.5 text-[12.5px] text-ink3">Most recent first</p>
+      <ul className={card}>{listedHere.slice().sort((a, b) => recent(b) - recent(a)).map((s) => <Row key={s.id} session={s} open={p.open} menu={menuOf} news={news.has(s.id)} now={now} selected={s.id === p.selected} at={placeOf(s)} />)}</ul>
+    </>
+  );
+  // What asks, the one colour on the list; tapped, only those. While a
+  // filter shows, the same line says which and undoes it.
+  const ask = filter
+    ? (
+      <span className="flex items-baseline gap-1.5">
+        <span className={`font-semibold ${filter === "asking" ? "text-attn" : "text-ink"}`}>{label[filter]}</span>
+        <span className="text-ink3" aria-hidden="true">·</span>
+        <button className="text-ink2 hover:underline" onClick={() => choose(undefined)}>Show all</button>
+      </span>
+    )
+    : asking > 0
+    ? (
+      <button className="flex items-center gap-1.5 font-semibold text-attn hover:underline" onClick={() => choose("asking")} aria-label={`${asking} asking: show only these`}>
+        <span className="size-[7px] rounded-full bg-attn" aria-hidden="true" />{asking} asking
+      </button>
+    )
+    : undefined;
+  const back = up && (
+    <button className={`-ml-1 flex items-center gap-0.5 text-ink2 hover:text-ink ${dense ? "min-h-7 text-[12.5px]" : "min-h-11 text-[15px]"}`} onClick={() => p.go(up)}>
+      <Icon name="back" className={dense ? "size-4" : "size-5"} />{group ? host : "Sessions"}
+    </button>
+  );
+  const field = (
+    <input
+      type="search"
+      value={query}
+      onChange={(e) => setQuery(e.target.value)}
+      onKeyDown={searchKeys}
+      placeholder={dense ? "Search" : `Search ${listedHere.length} agent${listedHere.length === 1 ? "" : "s"}`}
+      aria-label="Search sessions"
+      aria-keyshortcuts="/"
+      autoCapitalize="off"
+      autoCorrect="off"
+      spellCheck={false}
+      enterKeyHint="go"
+      className={`min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink3 [&::-webkit-search-cancel-button]:hidden ${dense ? "text-[13px]" : "text-base"}`}
+    />
+  );
+  const counts = { asking, done: fresh, working, all: shown.length };
+  const machinesOf = { word: hostedMode() ? "computer" : "host", list: [...new Set(p.sessions.map(hostOf))].sort((a, b) => a.localeCompare(b)).map((h) => ({ name: h, count: p.sessions.filter((s) => hostOf(s) === h).length })), at: host, pick: (h?: string) => p.go(h ? { host: h } : {}), add: () => {
+    // A hosted account's computers are added from the phone.
+    if (hostedMode()) return setNotice({ text: "Your phone adds computers: in the PiRC app's settings." });
+    addLayer.show();
+    setAdding(true);
+  } };
+  const start = launchable(shown) || liveLaunchers.length > 0 ? () => launchFrom(shown, liveLaunchers) : undefined;
+  if (dense) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col bg-paper">
+        <div className="flex-none px-3 pt-3 pb-1">
+          {back}
+          <div className="flex items-center gap-1.5">
+            <div ref={search} className="flex min-w-0 flex-1"><label className="flex h-[30px] min-w-0 flex-1 items-center gap-1.5 rounded-[7px] bg-wash px-2 text-ink3 focus-within:ring-2 focus-within:ring-accent/40">
+              <Icon name="search" className="size-3.5 flex-none" />
+              {field}
+              {query
+                ? <button className="grid size-5 flex-none place-items-center text-ink3 hover:text-ink" onClick={() => setQuery("")} aria-label="Clear the search"><Icon name="close" className="size-3.5" /></button>
+                : <kbd className="flex-none rounded border border-rule bg-card px-1 font-mono text-[11px] leading-4 text-ink3" aria-hidden="true">/</kbd>}
+            </label></div>
+            {start && (
+              <button className="flex h-[30px] flex-none items-center gap-1 rounded-[7px] bg-brand px-2.5 text-[13px] font-semibold text-on-brand" onClick={start} aria-label="New agent" title="New agent">
+                <Icon name="plus" className="size-3.5" />New
+              </button>
+            )}
+          </div>
+          {shown.length > 0 && (
+            <div className="flex min-h-8 items-center justify-between px-1 text-[12.5px]">
+              {ask ?? <span />}
+              <FilterMenu counts={counts} filter={filter} choose={choose} machines={machinesOf} below>
+                {(open, toggleMenu) => (
+                  <button className={`flex min-h-7 items-center gap-1 rounded-md px-1.5 hover:bg-wash ${open || filter ? "text-ink" : "text-ink3"}`} onClick={toggleMenu} aria-haspopup="menu" aria-expanded={open} aria-label={`Show: ${filter ? label[filter] : "all"}`}>
+                    {filter ? label[filter] : "All"}
+                    <svg viewBox="0 0 10 10" className="size-2.5 fill-none stroke-current stroke-[1.4]" aria-hidden="true"><path d="M2 4l3 3 3-3" /></svg>
+                  </button>
+                )}
+              </FilterMenu>
+            </div>
+          )}
+        </div>
+        <div ref={box} className="min-h-0 flex-1 overflow-y-auto pb-3">
+          {joined}
+          {none}
+          <div ref={lines}>{query.trim() ? results : machines}</div>
+        </div>
+        <div className="flex flex-none items-center gap-2 border-t border-rule px-2 py-1">
+          {p.settings && (
+            <button ref={settingsButton} className="flex min-h-8 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-ink2 hover:bg-wash hover:text-ink aria-pressed:bg-wash aria-pressed:text-ink" onClick={p.settings} aria-pressed={p.inSettings ?? false}>
+              <Icon name="settings" className="size-4" />Settings
+            </button>
+          )}
+        </div>
+        {overlays}
+      </div>
+    );
+  }
+  return (
+    <div ref={box} className="flex flex-1 flex-col overflow-y-auto bg-paper">
+      <header className="px-4 pt-2">
+        {back}
+        {ask && <div className="flex min-h-9 items-center text-[13px]">{ask}</div>}
+      </header>
+      {joined}
+      {shown.length > 0 && (searching || query) && (
+        <div className="sticky top-0 z-10 flex items-center gap-2 bg-paper px-4 pt-1 pb-2">
+          <div ref={search} className="flex min-w-0 flex-1"><label className="flex h-[42px] min-w-0 flex-1 items-center gap-2 rounded-full bg-card px-3.5 text-ink3">
+            <Icon name="search" className="size-4 flex-none" />
+            {field}
+          </label></div>
+          <button className="min-h-11 text-[15px] text-ink" onClick={closeSearch}>Cancel</button>
+        </div>
+      )}
+      {none}
+      <div ref={lines}>{query.trim() ? results : searching ? everyone : machines}</div>
+      {!searchKeyboard && (
+        <Dock
+          settings={p.settings}
+          inSettings={p.inSettings}
+          search={openSearch}
+          counts={counts}
+          filter={filter}
+          choose={choose}
+          machines={machinesOf}
+          launch={start}
+        />
+      )}
+      {overlays}
+    </div>
+  );
+});
+
+// A host's or group's counts: how many ask a question, how many finished
+// since last opened, how many working.
+function tally(sessions: SessionView[], news: Set<string>) {
+  const n = (c: string) => sessions.filter((s) => counted(s, news.has(s.id)) === c).length;
+  return { asking: n("asking"), fresh: n("done"), working: n("working") };
+}
+
+// A session: its status, pi's name for it and when it last had a
+// message, with its cost and context use; alone in its window, the window's name above. A search result
+// also says where it runs, and marks what matched. One that finished since it was last open is set
+// heavier, its time in teal.
+// Grey rows where the sessions will be, while they come.
+function Pending() {
+  return (
+    <div className="flex flex-col" role="status" aria-label="Loading the sessions">
+      {[62, 48, 70].map((w) => (
+        <div key={w} className="flex flex-col gap-2 border-rule px-5 py-3.5 border-0 bg-card mx-0 my-0 rounded-none">
+          <div className="h-3.5 rounded-[3px] bg-wash" style={{ width: `${w}%` }} />
+          <div className="h-2.5 w-[35%] rounded-[3px] bg-wash" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// When a machine's launcher was last seen: the time today, else the day too.
+function since(at: number, now: number): string {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return new Date(now).toDateString() === d.toDateString() ? time : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${time}`;
+}
+
+// What a machine with no agents can do, in words: start one, or not while
+// its launcher is away.
+const startsWord = (l: Launcher, now: number) => (off(l) ? `Can't start one: ${unavailableWord(l, now)}` : "Start one");
+// Whether a machine's launcher cannot start agents now: away, or saying why not.
+const off = (l: Launcher) => !!(l.offlineSince || l.session.launcherUnavailable);
+const unavailableWord = (l: Launcher, now: number) => (l.offlineSince ? `offline since ${since(l.offlineSince, now)}` : l.session.launcherUnavailable!);
+
+// A row: its agent's mark on a tile, a dot on its corner for what needs you
+// (orange, it asks; green, something new); the name, and when it last had
+// a message or three pulsing dots while pi works; under them, what pi asks
+// or the latest message, after where it runs in a search. Beside the chat
+// (dense), the same a size smaller.
+function CardRow(p: { session: SessionView; news: boolean; matched?: Set<number>; time: string; at?: string; dense?: boolean }) {
+  const s = p.session;
+  const q = s.questions?.[0];
+  // Asking, without the question held (not watched): its title from the state.
+  const bare = !q && asks(s);
+  const waits = q ? undefined : waitsFor(s);
+  const said = q ? q.title : bare ? s.sessionModel?.waitingText || "Asks you something" : waits ? waits.text : s.last ? `${s.last.who === "user" ? "You: " : ""}${s.last.text}` : "";
+  return (
+    <span className="col-span-full flex min-w-0 items-center gap-3">
+      <AgentTile agent={markOf(s)} dot={q || bare || waits?.you ? "asking" : p.news ? "done" : undefined} small={p.dense} />
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span className={`min-w-0 flex-1 truncate ${p.dense ? "text-[14px]" : "text-base"} tracking-[-0.012em] ${q || bare || p.news ? "font-semibold" : ""}`}>{p.matched ? <Marked text={title(s)} offset={0} positions={p.matched} /> : title(s)}</span>
+          {s.notificationsMuted && <span className="flex-none text-ink3"><Icon name="muted" className="size-3" /></span>}
+          {s.working || s.compacting ? <Busy small={p.dense} /> : <span className={`flex-none ${p.dense ? "text-[12px]" : "text-[13px]"} text-ink3 tabular-nums`}>{p.time}</span>}
+        </span>
+        {(p.at || said) && (
+          <span className={`mt-px block truncate ${p.dense ? "text-[12.5px]" : "text-[13.5px]"} leading-snug ${q || bare || waits ? "text-ink2" : "text-ink3"}`}>
+            {p.at && <span className="font-medium text-ink2">{p.at}</span>}{p.at && said && " · "}{said}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}
+
+// What a session on the session model waits on other than a question here
+// (those are its questions): a dialog only its terminal answers, which
+// needs the person; a usage limit; a background task. In the agent's words
+// when it gave them.
+function waitsFor(s: SessionView): { text: string; you: boolean } | undefined {
+  const m = s.sessionModel;
+  if (m?.status !== 3 || m.waitingFor === 1) return undefined;
+  const said = m.waitingFor === 2 ? "A dialog waits in its terminal" : m.waitingFor === 3 ? "Waits for a usage limit" : m.waitingFor === 4 ? "Waits for a background task" : "Waits";
+  const text = !m.waitingText ? said : m.waitingFor === 2 ? `In its terminal: ${m.waitingText}` : `Waiting: ${m.waitingText}`;
+  return { text, you: m.waitingFor === 2 };
+}
+
+// The session's agent's mark on a tile: its own colour, or dark on a
+// light page and light on a dark one.
+function AgentTile(p: { agent: string; dot?: "asking" | "done"; small?: boolean }) {
+  return (
+    <span className={`relative grid flex-none place-items-center ${agentTile(p.agent)} ${p.small ? "size-[30px] rounded-[9px]" : "size-[34px] rounded-[10px]"}`}>
+      <AgentMark agent={p.agent} className={p.agent === "pi" ? "size-3.5" : "size-[17px]"} />
+      {p.dot && <span className={`absolute -top-[3px] -right-[3px] size-[11px] rounded-full ring-2 ring-card ${p.dot === "asking" ? "bg-attn" : "bg-brand"}`} aria-hidden="true" />}
+    </span>
+  );
+}
+
+// pi at work: three dots, pulsing one after another.
+function Busy(p: { small?: boolean }) {
+  return (
+    <span className="flex flex-none items-center gap-1" aria-hidden="true">
+      {[0, 200, 400].map((d) => <span key={d} className={`${p.small ? "size-1" : "size-[5px]"} animate-[busy_1.2s_ease-in-out_infinite] rounded-full bg-ink3 opacity-30 motion-reduce:animate-none motion-reduce:opacity-100`} style={{ animationDelay: `${d}ms` }} />)}
+    </span>
+  );
+}
+
+// What a folded host or folder holds that needs you: a dot, orange for a
+// question, green for something new; or pi at work.
+function Hint(p: { sessions: SessionView[]; news: Set<string> }) {
+  const { asking, fresh, working } = tally(p.sessions, p.news);
+  if (asking) return <span className="size-2 flex-none rounded-full bg-attn" aria-hidden="true" />;
+  if (fresh) return <span className="size-2 flex-none rounded-full bg-brand" aria-hidden="true" />;
+  return working ? <Busy small /> : null;
+}
+
+// When a session last did anything: its latest message, or its start.
+const recent = (s: SessionView) => s.last?.at ?? s.startedAt ?? 0;
+
+// Folded at first once a folder has had nothing for this long.
+const QUIET_MS = 7 * 24 * 3600 * 1000;
+
+// Where a session runs, for a list with no headings: host · folder.
+const placeOf = (s: SessionView) => [hostOf(s), s.place?.group].filter(Boolean).join(" · ");
+
+// The filter: All, Asking, New and Working with their counts, the ones
+// with any; a menu under the button beside the list, over it at the foot.
+// What the filter's menu offers about hosts: each with its sessions, the
+// one shown, and adding one.
+interface Machines {
+  word: string;
+  list: { name: string; count: number }[];
+  at?: string;
+  pick: (host?: string) => void;
+  add: () => void;
+}
+
+function FilterMenu(p: { counts: { asking: number; done: number; working: number; all: number }; filter: Counted | undefined; choose: (c: Counted | undefined) => void; machines?: Machines; below?: boolean; children: (open: boolean, toggle: () => void) => React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const self = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: PointerEvent) => {
+      if (!self.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      self.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
+    };
+    document.addEventListener("pointerdown", out);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", out);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  const items: [Counted | undefined, string, number][] = [[undefined, "All", p.counts.all], ["asking", "Asking", p.counts.asking], ["done", "New", p.counts.done], ["working", "Working", p.counts.working]];
+  const m = p.machines;
+  const item = `flex w-full items-center gap-2 rounded-lg px-2.5 text-left hover:bg-wash ${p.below ? "min-h-8 text-[13px]" : "min-h-11 text-[15px]"}`;
+  const head = "px-2.5 pt-1 pb-0.5 pl-[42px] text-[11.5px] font-semibold text-ink3";
+  return (
+    <div ref={self} className="pointer-events-auto relative">
+      {open && (
+        <div className={`absolute z-30 max-h-[70vh] w-56 overflow-y-auto rounded-xl bg-card p-1 shadow-[0_8px_30px_rgb(20_20_40/0.18)] ring-[0.5px] ring-rule ${p.below ? "top-full right-0 mt-1" : "bottom-full left-1/2 mb-2 -translate-x-1/2"}`} role="menu" aria-label="Show">
+          {m && (
+            <>
+              <button role="menuitem" className={`${item} justify-between`} onClick={() => {
+                setOpen(false);
+                m.add();
+              }}>
+                <span className="pl-6">Add a {m.word}</span>
+                <span className="grid size-[19px] place-items-center rounded-full text-ink3 ring-[1.5px] ring-current" aria-hidden="true"><Icon name="plus" className="size-3" /></span>
+              </button>
+              <hr className="mx-2.5 my-1 border-rule" />
+              <p className={head}>{m.word === "host" ? "Hosts" : "Computers"}</p>
+              {[{ name: undefined, label: `All ${m.word}s`, count: m.list.reduce((n, h) => n + h.count, 0) }, ...m.list.map((h) => ({ name: h.name as string | undefined, label: h.name, count: h.count }))].map((h) => (
+                <button key={h.label} role="menuitemradio" aria-checked={m.at === h.name} className={item} onClick={() => {
+                  setOpen(false);
+                  m.pick(h.name);
+                }}>
+                  <span className="w-6 flex-none text-[13px] text-ink2" aria-hidden="true">{m.at === h.name ? "✓" : ""}</span>
+                  <span className="min-w-0 flex-1 truncate">{h.label}</span>
+                  <span className="text-[12px] text-ink3 tabular-nums">{h.count}</span>
+                </button>
+              ))}
+              <hr className="mx-2.5 my-1 border-rule" />
+              <p className={head}>Sessions</p>
+            </>
+          )}
+          {items.filter(([c, , n]) => !c || n > 0).map(([c, label, n]) => (
+            <button
+              key={label}
+              role="menuitemradio"
+              aria-checked={p.filter === c}
+              className={`${item} ${p.filter === c && !m ? "bg-wash" : ""}`}
+              onClick={() => {
+                setOpen(false);
+                p.choose(c);
+              }}
+            >
+              {m && <span className="w-6 flex-none text-[13px] text-ink2" aria-hidden="true">{p.filter === c ? "✓" : ""}</span>}
+              <span className={`flex-1 ${c === "asking" ? "text-attn" : ""}`}>{label}</span>
+              <span className="text-[12px] text-ink3 tabular-nums">{n}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {p.children(open, () => setOpen(!open))}
+    </div>
+  );
+}
+
+// The buttons at the foot of the list on a phone, floating over it:
+// Settings, Search and Filter (an orange dot while something asks), and
+// New agent.
+function Dock(p: { settings?: () => void; inSettings?: boolean; search: () => void; counts: { asking: number; done: number; working: number; all: number }; filter: Counted | undefined; choose: (c: Counted | undefined) => void; machines?: Machines; launch?: () => void }) {
+  const glass = "pointer-events-auto flex h-12 items-center rounded-full bg-card/80 text-ink shadow-[0_2px_12px_rgb(20_20_40/0.12)] ring-[0.5px] ring-rule backdrop-blur-xl backdrop-saturate-[1.6]";
+  const shown = { asking: "Asking", done: "New", working: "Working" };
+  return (
+    <div className="pointer-events-none sticky bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-20 mt-auto flex pt-6 items-end justify-between gap-3 px-4 pb-2">
+      {p.settings
+        ? <button className={`${glass} w-12 justify-center`} onClick={p.settings} aria-label={p.inSettings ? "Close settings" : "Settings"} aria-pressed={p.inSettings ?? false}><Icon name="settings" className="size-5" /></button>
+        : <span />}
+      <div className={`${glass} gap-1 px-1.5`}>
+        <button className="grid size-10 place-items-center rounded-full" onClick={p.search} aria-label="Search sessions" aria-keyshortcuts="/"><Icon name="search" className="size-5" /></button>
+        <FilterMenu counts={p.counts} filter={p.filter} choose={p.choose} machines={p.machines}>
+          {(open, toggle) => (
+            <button className={`relative grid size-10 place-items-center rounded-full ${p.filter ? "bg-ink text-paper" : ""}`} onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={p.filter ? `Showing ${shown[p.filter]}: change` : `Show only some${p.counts.asking ? `, ${p.counts.asking} asking` : ""}`}>
+              <svg viewBox="0 0 20 20" className="size-5 fill-none stroke-current stroke-[1.8]" aria-hidden="true"><path d="M3 6h14M6 10h8M8.5 14h3" strokeLinecap="round" /></svg>
+              {p.counts.asking > 0 && p.filter !== "asking" && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-attn ring-2 ring-card" aria-hidden="true" />}
+            </button>
+          )}
+        </FilterMenu>
+      </div>
+      {p.launch
+        ? <button className="pointer-events-auto flex h-12 items-center gap-1.5 rounded-full bg-brand px-[18px] text-[15px] font-semibold text-on-brand shadow-[0_2px_12px_rgb(20_20_40/0.18)]" onClick={p.launch}><Icon name="plus" className="size-4" />New agent</button>
+        : <span />}
+    </div>
+  );
+}
+
+// Held this long on a touch screen, a row opens its menu rather than its chat.
+const HOLD_MS = 450;
+
+function Row(p: { session: SessionView; window?: string; open: (id: string) => void; menu: (s: SessionView, at?: { x: number; y: number }) => void; matched?: Set<number>; news: boolean; now: number; selected?: boolean; dense?: boolean; at?: string }) {
+  const s = p.session;
+  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number }>(undefined);
+  // The click that ends a hold does nothing: not open the chat, nor close
+  // the sheet the hold opened, now under the finger.
+  const held = useRef(false);
+  const touch = useRef(false);
+  const stopHold = () => {
+    clearTimeout(hold.current?.timer);
+    hold.current = undefined;
+  };
+  const last = s.last;
+  // Beside the chat, the session open in it is marked.
+  const selected = p.selected ? "bg-wash shadow-none before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-ink" : "";
+  const said = rowSaid({
+    title: title(s),
+    status: { on: s.working, compacting: s.compacting, asks: asks(s), news: p.news },
+    at: last?.at,
+    now: p.now,
+    window: p.window,
+    where: p.matched && where(s),
+    muted: s.notificationsMuted,
+    usage: s.usage && usageSaid(s.usage),
+  });
+  return (
+    <li data-line className="group relative">
+      <button
+        className={`grid select-none [-webkit-touch-callout:none] w-full scroll-mt-28 scroll-mb-2 focus-visible:-outline-offset-2 text-left active:bg-wash focus-visible:rounded-[inherit] relative grid-cols-[14px_minmax(0,1fr)_auto] gap-x-2 gap-y-px items-center ${p.dense ? "min-h-[50px] py-[7px] pr-3 pl-3 hover:bg-wash" : "min-h-[58px] py-2 pr-4 pl-3.5"} ${selected}`}
+        onClick={() => p.open(s.id)}
+        // Right-clicked, or the menu key or Shift+F10: its menu, at the
+        // pointer or under the row. Held on a touch screen, the timer opens
+        // it, as a browser that has no such event for a hold needs.
+        onContextMenu={(e) => {
+          e.preventDefault();
+          if (touch.current) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          const keyed = e.clientX === 0 && e.clientY === 0;
+          p.menu(s, keyed ? { x: r.left + 16, y: r.bottom } : { x: e.clientX, y: e.clientY });
+        }}
+        onPointerDown={(e) => {
+          held.current = false;
+          touch.current = e.pointerType !== "mouse";
+          if (!touch.current) return;
+          stopHold();
+          hold.current = {
+            x: e.clientX,
+            y: e.clientY,
+            timer: setTimeout(() => {
+              hold.current = undefined;
+              held.current = true;
+              navigator.vibrate?.(10);
+              p.menu(s);
+            }, HOLD_MS),
+          };
+        }}
+        onPointerMove={(e) => {
+          if (hold.current && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 10) stopHold();
+        }}
+        onPointerUp={() => {
+          stopHold();
+          if (!held.current) return;
+          held.current = false;
+          const swallow = (e: Event) => {
+            e.preventDefault();
+            e.stopPropagation();
+          };
+          document.addEventListener("click", swallow, { capture: true, once: true });
+          // A browser that sends no click after a hold: the next tap is the
+          // reader's own.
+          setTimeout(() => document.removeEventListener("click", swallow, true), 400);
+        }}
+        onPointerCancel={stopHold}
+        aria-label={said}
+        aria-current={p.selected || undefined}
+        aria-keyshortcuts="Shift+F10"
+        data-row={s.id}
+      >
+        <CardRow session={s} news={p.news} matched={p.matched} time={last ? ago(last.at, p.now) : ""} at={p.at} dense={p.dense} />
+      </button>
+      {/* With a mouse, over the row or with the focus in it: its menu, so
+          that it can be found without knowing to right-click. Out of the tab
+          order, which the menu key and Shift+F10 on the row stand for. */}
+      <button
+        tabIndex={-1}
+        data-skip
+        aria-label={`Actions for ${title(s)}`}
+        aria-haspopup="menu"
+        title="Actions"
+        className="edge absolute top-1/2 hidden -translate-y-1/2 items-center justify-center rounded-full bg-card text-ink2 shadow-[0_1px_4px_rgb(0_0_0/0.12)] ring-1 ring-rule hover:text-ink [@media(hover:hover)]:group-focus-within:flex [@media(hover:hover)]:group-hover:flex right-2 size-6"
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          p.menu(s, { x: r.right - 240, y: r.bottom + 4 });
+        }}
+      >
+        <Icon name="more" className="size-5" />
+      </button>
+    </li>
+  );
+}

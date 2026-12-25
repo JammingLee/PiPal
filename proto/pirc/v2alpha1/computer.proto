@@ -1,0 +1,207 @@
+syntax = "proto3";
+
+// A computer as a v2 client sees it: its agents, how it launches them, the
+// versions of its parts. It takes the place of today's starts_agents
+// session, which only clients of today's protocol are still shown.
+package pirc.v2alpha1;
+
+import "pirc/v2alpha1/session.proto";
+
+message Computer {
+  // The name the account gave it.
+  string name = 1;
+  // Its own name for itself.
+  string hostname = 2;
+  // The model versions pircd serves.
+  repeated uint32 models = 3;
+  string pircd_version = 4;
+  // Every agent with an adapter installed here, from its manifest.
+  repeated AgentInfo agents = 5;
+  // How it can open a new session beside the others: a Rex tab, a tmux
+  // window, a command of the person's.
+  repeated Launcher launchers = 6;
+  // The launcher used when a launch names none; empty when it has none.
+  string launcher = 7;
+  // The versions of pircd and each adapter, and whether each is current.
+  repeated Part parts = 8;
+  // pircd takes Restart, Move and ListGroups.
+  bool moves = 9;
+}
+
+message AgentInfo {
+  // From its adapter's manifest: id, name, the agent's version and the
+  // adapter's.
+  Agent agent = 1;
+  // Whether a session of it can be launched here; why not when it cannot.
+  bool launch = 2;
+  string why = 3;
+  // Whether its past sessions can be listed and resumed.
+  bool past_sessions = 4;
+  // It runs with no terminal (Manifest.headless): pircd starts it itself,
+  // so a launch names no launcher and a client offers none for it.
+  bool headless = 5;
+}
+
+message Launcher {
+  string id = 1;
+  string name = 2;
+}
+
+message Part {
+  // "pircd", or an adapter's name.
+  string name = 1;
+  string version = 2;
+  // Open values: 1 CURRENT; 2 UPDATE_ADVISED; 3 UNSUPPORTED, below the
+  // version this pircd serves fully: a client says to update it on this
+  // computer.
+  uint32 status = 3;
+  string why = 4;
+}
+
+// What a client asks the computer: a Send naming no session.
+// Rejected with Rejection's codes: 1 no such agent, folder or launcher;
+// 8 the agent cannot be launched here (AgentInfo.why).
+message ComputerRequest {
+  // Random, kept by the client with the request: sent again under the same
+  // key (after a drop), a launch is not made twice (channel.proto, Send).
+  string idempotency_key = 5;
+  oneof body {
+    Launch launch = 1;
+    CheckFolder check_folder = 2;
+    ListPastSessions past_sessions = 3;
+    ResumePast resume = 4;
+    Restart restart = 6;
+    Move move = 7;
+    ListGroups groups = 8;
+  }
+}
+
+// Starts an agent by its manifest's recipe through a launcher, in a
+// folder (a leading ~ is the home directory). Answered with the launch's
+// ID once the launcher has run; the new session announces it
+// (SessionInfo.launch_id), so the client that asked can open it.
+message Launch {
+  string agent = 1;
+  string folder = 2;
+  // A Launcher.id; empty for the computer's own. Ignored for a headless
+  // agent.
+  string launcher = 3;
+  // The new tab's or window's name; empty leaves it to the launcher.
+  string name = 4;
+  // The agent instance (SessionRef.instance) whose session the new one
+  // opens beside, in its group (its Rex or tmux session, its herdr
+  // workspace); empty opens beside the newest agent reporting, or on its
+  // own where none does. Ignored for a headless agent.
+  string beside = 5;
+}
+
+// Whether a folder typed in a client could be launched in: Done, or
+// rejected 1 with why. Asked as the person types.
+message CheckFolder {
+  string folder = 1;
+}
+
+// An agent's saved sessions, newest change first, in pages. pircd asks
+// that agent's adapter; when none of its sessions runs, it starts the
+// adapter's catalogue by the manifest, which answers and exits.
+message ListPastSessions {
+  string agent = 1;
+  // Only those started in this folder; empty for every folder.
+  string folder = 2;
+  uint32 max = 3;
+  // The page after the one this came with; empty for the first.
+  string cursor = 4;
+}
+
+message PastSessions {
+  string agent = 1;
+  repeated PastSession sessions = 2;
+  // The cursor for the next page; empty after the last.
+  string next = 3;
+}
+
+message PastSession {
+  // The adapter's ID for it, which ResumePast names.
+  string id = 1;
+  string title = 2;
+  string folder = 3;
+  // Its first prompt, cut short.
+  string first_prompt = 4;
+  // Unix milliseconds.
+  int64 created_at = 5;
+  int64 modified_at = 6;
+  uint32 messages = 7;
+  // The session's own ID, as it had while it ran (SessionRef.session), so
+  // that a client finds the session it saw end; empty where it is the ID
+  // above.
+  string session_id = 8;
+}
+
+// Launches the agent on one of its saved sessions, as Launch does, in the
+// session's own folder. Answered with the launch's ID.
+message ResumePast {
+  string agent = 1;
+  string past = 2;
+  string launcher = 3;
+  string name = 4;
+  // As Launch.beside.
+  string beside = 5;
+}
+
+// Stops a running session's agent and starts it again on the same
+// session, in the same pane: typed into the shell it ran from, else the
+// pane's command replaced (tmux), else a tab in its place (Rex, herdr).
+// Taken for a session whose agent runs in Rex, tmux or herdr, reports its
+// process, and can be resumed (SessionInfo.past_id). Answered with the
+// launch's ID, which the new session announces.
+message Restart {
+  string instance = 1;
+  string session = 2;
+}
+
+// Moves a running session's agent to another group (ListGroups): its tab
+// moves when the agent is alone in it, else its pane alone moves to a new
+// tab there (tmux, herdr), the agent running on. Where neither can be
+// done (to another multiplexer; a Rex tab it shares), the agent stops and
+// starts again on the same session in a new tab there, as Restart does.
+// Answered with Launched: the new session's launch ID when it restarted,
+// empty when the same agent moved.
+message Move {
+  string instance = 1;
+  string session = 2;
+  // A Group.id.
+  string group = 3;
+}
+
+// The groups agents here can move to: every Rex session, tmux session and
+// herdr workspace of the servers the computer's agents run in, and of the
+// default ones.
+message ListGroups {}
+
+message Groups {
+  repeated Group groups = 1;
+}
+
+message Group {
+  // pircd's, for Move; stable while the group lasts.
+  string id = 1;
+  // "rex", "tmux", "herdr": a Launcher.id.
+  string kind = 2;
+  // The Rex session, tmux session or herdr workspace, as it names itself.
+  string name = 3;
+  optional uint32 number = 4;
+}
+
+message ComputerReply {
+  oneof body {
+    // A Launch, ResumePast, Restart or Move: the ID the new session will
+    // announce (empty for a Move that kept the agent running).
+    Launched launched = 1;
+    PastSessions past_sessions = 2;
+    Groups groups = 3;
+  }
+}
+
+message Launched {
+  string launch_id = 1;
+}

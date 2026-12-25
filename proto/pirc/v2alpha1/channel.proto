@@ -1,0 +1,310 @@
+syntax = "proto3";
+
+// Session protocol v2: how a client and a computer's pircd talk, around a
+// session's content (session.proto). pircd is the host on every relay: it
+// holds each session's state, numbers every change, keeps a window of
+// them, and decides between clients (the first answer to a request wins).
+//
+// How it travels:
+// - On a hosted relay, inside the channel (v1alpha2 channel.proto,
+//   ChannelFrame.v2): a ClientFrame from a client, a HostFrame from
+//   pircd. pircd says it serves v2 in ListState.models; a client sends
+//   its hello only then, since an older pircd ends a channel on a frame it
+//   does not know. A channel that said hello speaks v2 only: a frame of
+//   today's protocol on it ends it, INVALID.
+// - On a self-hosted relay (v1alpha1), inside a routed SessionMessage
+//   (session.proto v1alpha1, SessionMessage.v2). pircd does not offer
+//   it there yet: its sessions list no models, and it answers a hello
+//   INVALID ("today's protocol only"). Once offered, pircd holds one relay
+//   connection per agent instance and one of its own for the computer; a
+//   client says hello to the computer's, and sends to a session's
+//   instance. pircd's v2 frames all come on the computer's connection, in
+//   order, to that one client (Routed.client_key set), never as broadcasts, so an older client attached to the same
+//   session sees only today's protocol. A session whose announcement
+//   lists no models speaks only today's: an older pi answers a v2 frame
+//   INVALID. With no channel to tell a client gone, pircd forgets one it
+//   has not heard from in an hour, and the longest quiet past 256 at
+//   once, sending it an error (INVALID, "say hello again"): a client that
+//   only listens says hello again then, and takes the session whole. So
+//   too when a frame could not reach it (the computer's connection went):
+//   it gets that error once the connection is back, and what was sent
+//   meanwhile comes whole after its hello. With nothing to pace a
+//   snapshot's parts, a snapshot there holds a session's latest entries
+//   within two of the relay's frames, the rest an Older away.
+//
+// A client that speaks v2 to a computer that does not is served today's
+// protocol, as before; pircd derives it from the model for clients that
+// do not say hello.
+package pirc.v2alpha1;
+
+import "pirc/v2alpha1/computer.proto";
+import "pirc/v2alpha1/session.proto";
+
+message ClientFrame {
+  oneof body {
+    // The client's first v2 frame on a channel (on a self-hosted relay,
+    // its first to the computer's instance). A second ends the channel.
+    ClientHello hello = 1;
+    Send send = 2;
+  }
+}
+
+message HostFrame {
+  oneof body {
+    // The answer to the hello, then the computer, every session, and
+    // `listed`; then changes as they happen.
+    HostWelcome welcome = 1;
+    // The computer, whole, after the welcome and on every change.
+    Computer computer = 2;
+    // A session started, or its info changed: sent on every channel,
+    // subscribed or not.
+    SessionEntry session = 3;
+    SessionGone gone = 4;
+    // Every session has been sent once since the welcome.
+    Listed listed = 5;
+    // The answer to one Send, to the client that sent it.
+    Reply reply = 6;
+    // A subscribed session, whole.
+    Snapshot snapshot = 7;
+    // A subscribed session's events, in order.
+    Changes changes = 8;
+    // A child's log, when a client expands it.
+    ChildLog child_log = 10;
+  }
+}
+
+message ClientHello {
+  // The model versions the client speaks. 2 for this one.
+  repeated uint32 models = 1;
+  // The minor version of model 2 the client knows: which event kinds,
+  // entries, requests and fields were added since 2.0 (0 for 2.0 itself).
+  // pircd never sends a client an event of a kind from a later minor: it
+  // sends the session whole instead (Snapshot reason 6), whose unknown
+  // parts the client shows by their fallback text.
+  uint32 minor = 2;
+}
+
+message HostWelcome {
+  // The version both speak.
+  uint32 model = 1;
+  // pircd's run: random, new each time it starts. A seq means something
+  // only within its epoch.
+  string epoch = 2;
+  string pircd_version = 3;
+  // The minor version pircd serves (ClientHello.minor). Adapters send
+  // pircd nothing of a later minor than it declared to them.
+  uint32 minor = 5;
+  // The client as pircd names it in what it does (UserMessage.client,
+  // RequestClosed.answered_by): its device's key ID on the account's list,
+  // or on a self-hosted relay its key, in hex.
+  string client = 4;
+}
+
+// A session by its agent's instance (its adapter's process) and its ID
+// there. A process can hold several sessions, and change from one to
+// another (SessionInfo.replaces).
+message SessionRef {
+  string instance = 1;
+  string session = 2;
+}
+
+message SessionEntry {
+  SessionRef ref = 1;
+  SessionInfo info = 2;
+}
+
+message SessionGone {
+  SessionRef ref = 1;
+  // As Ended.reason.
+  uint32 reason = 2;
+  // The session that took its place in the same process (a clear, pi's
+  // new session), so that a client showing it can follow. A session a
+  // launch started is followed by its launch_id instead.
+  SessionRef replaced_by = 3;
+}
+
+message Listed {}
+
+// Everything a client asks. client_seq rises with each send on one
+// channel and only matches the reply to it.
+//
+// A command (SessionCommand.idempotency_key) or a computer request
+// (ComputerRequest.idempotency_key) carries a random key the client keeps
+// with it: sent again under the same key by the same device, on any
+// channel, after a drop, it is not carried out again and gets the reply
+// the first had. Only a reply after which something ran is kept: the
+// agent's (accepted, or refused by the agent), or a launch made. pircd's
+// own refusals (busy, too many, not offered, conflict, gone) and a timeout
+// are not kept, so the same key sent again is tried again. pircd keeps
+// each device's keys and replies for ten minutes, and the adapter
+// remembers a command's key and its reply beyond a restart of pircd. Two senders under one device key (two tabs, the iOS notification
+// extension) never share a key. Subscribe, Unsubscribe, Expand and Older
+// belong to their channel and are never deduplicated: sent again, they
+// are done again.
+//
+// pircd never logs what a send holds: commands carry prompts, answers and
+// secrets.
+message Send {
+  uint64 client_seq = 1;
+  // The session, or unset for the computer itself.
+  SessionRef ref = 2;
+  oneof body {
+    // Send this session to this channel, whole or from the position
+    // given, then its events, until unsubscribed or the channel ends. At
+    // most 8 sessions subscribed per channel: one more is rejected, 7. A
+    // session subscribed already, or unsubscribed before on this channel,
+    // comes whole again (its expanded children forgotten): events on their
+    // way would come twice. Its reason is 1 when the position could be
+    // caught up from, else the one the position gives.
+    Subscribe subscribe = 3;
+    Unsubscribe unsubscribe = 4;
+    // A page of the path before what the client holds.
+    Older older = 5;
+    // Send a child's entries too, or stop. A subscription carries no
+    // child's entries (Entry.child_id) until its child is expanded.
+    Expand expand = 6;
+    // A prompt, an answer, a setting, an action (session.proto).
+    SessionCommand command = 7;
+    // Anything for the computer (computer.proto).
+    ComputerRequest computer = 8;
+  }
+}
+
+// Where the client's copy of a session stands: the last event it applied.
+message Position {
+  string epoch = 1;
+  uint64 seq = 2;
+}
+
+message Subscribe {
+  // Unset for a session the client holds nothing of.
+  Position from = 1;
+}
+
+message Unsubscribe {}
+
+message Older {
+  reserved 1, 3, 4, 5;
+  // At most this many; pircd may send fewer, to fit a frame.
+  uint32 limit = 2;
+  // The entry the client lacks: the first missing of the path it shows
+  // (the parent of the oldest entry it holds of it, or the leaf itself
+  // after a move to an entry it never had), the session's or an expanded
+  // child's. The page ends with it. pircd answers from what it holds, and
+  // asks the adapter for what it does not (HistoryRequest).
+  string upto = 6;
+}
+
+// On: pircd sends the child's log (ChildLog), then its events. Off: the
+// client drops the child's entries and leaf as it sends it (session.ts
+// dropChildLog), and ignores what of them is still on its way: their
+// events and pages, a ChildLog, and the child's part of a Snapshot sent
+// before pircd took the Off (dropChildLog again after taking it).
+message Expand {
+  string child_id = 1;
+  bool on = 2;
+}
+
+message Reply {
+  uint64 client_seq = 1;
+  oneof result {
+    // Subscribe, Unsubscribe, Expand; CheckFolder.
+    Done done = 2;
+    // A SessionCommand's own reply.
+    SessionReply command = 3;
+    Page older = 4;
+    ComputerReply computer = 5;
+    // Refused by pircd before reaching the agent, with Rejection's codes:
+    // 2 busy, retryable:
+    //   - another answer to the same request is with the agent now; send
+    //     it again once the request changes. If the agent refuses that
+    //     answer, the request is open again;
+    //   - the session's agent is reconnecting (its link closed, or moved
+    //     to another while this was with it): send it again in a moment,
+    //     under the same idempotency key. It may have run: the agent
+    //     answers a key it took with its first reply.
+    // 4 the session, or the request, is gone.
+    // 6 conflict: the request was answered first (RequestClosed says by
+    //   whom), or the answer names a revision the request no longer has
+    //   (Request.revision).
+    // 7 too many: subscriptions on the channel, sends in flight, uploads
+    //   waiting for a prompt (Upload).
+    // 8 not offered: an action not listed or not available; a request,
+    //   an option, a setting or a command marked at_computer; a setting
+    //   value not among its values; a request kind the session does not
+    //   take.
+    Rejection rejected = 6;
+  }
+}
+
+message Done {}
+
+// Open values: 1 NEW, the client gave no position; 2 EPOCH, pircd
+// restarted since the client's position; 3 WINDOW, the position is older
+// than pircd keeps; 4 SLOW, events were dropped for a client taking them
+// too slowly; 5 ADAPTER, the adapter sent the session whole again (it
+// reconnected, a reload) while pircd ran, so pircd's copy was replaced and
+// its window ends there: every subscriber gets this snapshot, and a
+// position from before it gets one too; 6 NEWER, an event of a kind newer
+// than the client's minor (ClientHello.minor) stood in place. A client
+// treats an unknown reason as 3.
+//
+// Reason 6 comes at most once every five seconds per session and channel:
+// meanwhile every event of that session for that channel waits, the kinds
+// the client knows included, and the next snapshot covers them all, so a
+// stream of newer events does not become a stream of snapshots. Other
+// sessions on the channel are not held.
+//
+// A snapshot's state carries the entries of the children this channel has
+// expanded (Expand) and their leaves; for any other child, none. So an
+// expanded child stays current across a snapshot of any reason.
+//
+// A snapshot holds the latest entries of each path, not always all of them.
+// The client keeps the entries it holds (an entry never changes), but for
+// those of a child whose leaf the snapshot does not carry (the channel does
+// not expand it), and adds the snapshot's; it takes everything else in the
+// state whole: the leaves, Live, requests, settings and the rest. It then
+// asks for what it lacks of a path it shows (Older). session.ts
+// applySnapshot is this rule.
+message Snapshot {
+  SessionRef ref = 1;
+  string epoch = 2;
+  // The seq this snapshot stands at: the next event is seq + 1.
+  uint64 seq = 3;
+  uint32 reason = 4;
+  SessionState state = 5;
+  reserved 6;
+  // A snapshot over one frame (1 MiB) is cut into parts: this is not the
+  // last. The first part's state is whole but for the entries that did not
+  // fit; each later part's state holds only more entries, every other
+  // field empty and ignored. The parts follow each other on the channel
+  // with nothing between.
+  bool more = 7;
+  reserved 8;
+}
+
+// A subscribed session's events, in order. pircd numbers every event of a
+// session; `seq` is the number of the last one here, where the client
+// stands once it has applied them. Events this channel is not sent (an
+// unexpanded child's Appended and Moved) are numbered too, so seq may move
+// on by more than the events here. Live goes to every subscriber, children's
+// live replies included: an unexpanded child's Appended that carries Live
+// comes as that Live alone, at its number. A subscribe within the window gets these with no
+// snapshot. pircd keeps a window of each session's events, at least the
+// last 1024 or 4 MiB, whichever holds more, and no more than 16 MiB.
+message Changes {
+  SessionRef ref = 1;
+  uint64 seq = 2;
+  repeated SessionEvent events = 3;
+}
+
+// An expanded child's log as pircd holds it at seq: the latest entries of
+// its path and its leaf. The client keeps them with any it holds of that
+// child. Its later entries come in Changes.
+message ChildLog {
+  SessionRef ref = 1;
+  string child_id = 2;
+  uint64 seq = 3;
+  repeated Entry entries = 4;
+  string leaf = 5;
+}

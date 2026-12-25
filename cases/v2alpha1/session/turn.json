@@ -1,0 +1,461 @@
+{
+  "about": "A turn as it streams. The prompt is appended. The reply is live while it is written: its blocks grow by ReplyText, a thinking block then a text one. When it ends, its entry (an id of its own) is appended with the Live that follows, which holds the tool it called: the reply leaves Live and the call enters the log in one event. The tool's output grows in Live, replaced whole. Its result is appended with Live emptied. A client pairs the call with its result (rows), and shows a call still in Live as running. The info is replaced whole.",
+  "steps": [
+    {
+      "event": {
+        "info": {
+          "sessionId": "s1",
+          "agent": {
+            "id": "claude-code",
+            "name": "Claude Code",
+            "version": "2.1.341",
+            "adapterVersion": "0.7.0"
+          },
+          "folder": "/work/app",
+          "startedAt": "1796900000000",
+          "state": {
+            "status": 2
+          },
+          "deliveries": [
+            2,
+            3,
+            4
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "u1",
+              "user": {
+                "text": "Fix the failing test",
+                "from": 1
+              },
+              "turnId": "t1",
+              "at": "1796900001000"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "live": {
+          "replies": [
+            {
+              "id": "r1",
+              "agent": {
+                "model": "claude-sonnet-5-5"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": {
+        "replyText": {
+          "replyId": "r1",
+          "block": 0,
+          "kind": 2,
+          "text": "The test "
+        }
+      }
+    },
+    {
+      "event": {
+        "replyText": {
+          "replyId": "r1",
+          "block": 0,
+          "text": "expects 3."
+        }
+      }
+    },
+    {
+      "event": {
+        "replyText": {
+          "replyId": "r1",
+          "block": 1,
+          "text": "I'll run it."
+        }
+      }
+    },
+    {
+      "event": {
+        "replyText": {
+          "replyId": "r9",
+          "block": 0,
+          "text": "no such reply: ignored"
+        }
+      }
+    },
+    {
+      "event": {
+        "replyText": {
+          "replyId": "r1",
+          "block": 3,
+          "text": "two past the last: ignored"
+        }
+      }
+    },
+    {
+      "state": {
+        "info": {
+          "sessionId": "s1",
+          "agent": {
+            "id": "claude-code",
+            "name": "Claude Code",
+            "version": "2.1.341",
+            "adapterVersion": "0.7.0"
+          },
+          "folder": "/work/app",
+          "startedAt": "1796900000000",
+          "state": {
+            "status": 2
+          },
+          "deliveries": [
+            2,
+            3,
+            4
+          ]
+        },
+        "entries": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the failing test",
+              "from": 1
+            },
+            "turnId": "t1",
+            "at": "1796900001000"
+          }
+        ],
+        "leaf": "u1",
+        "live": {
+          "replies": [
+            {
+              "id": "r1",
+              "agent": {
+                "model": "claude-sonnet-5-5",
+                "blocks": [
+                  {
+                    "kind": 2,
+                    "text": "The test expects 3."
+                  },
+                  {
+                    "kind": 1,
+                    "text": "I'll run it."
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "u1"
+          },
+          {
+            "id": "r1",
+            "running": true
+          }
+        ],
+        "missing": ""
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "a1",
+              "parent": "u1",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 2,
+                    "text": "The test expects 3."
+                  },
+                  {
+                    "kind": 1,
+                    "text": "I'll run it."
+                  }
+                ],
+                "stopReason": 1
+              },
+              "turnId": "t1"
+            },
+            {
+              "id": "c1",
+              "parent": "a1",
+              "call": {
+                "name": "Bash",
+                "kind": 6,
+                "summary": "npm test",
+                "input": "npm test"
+              },
+              "turnId": "t1"
+            }
+          ],
+          "live": {
+            "tools": {
+              "c1": {
+                "status": 2,
+                "turnId": "t1",
+                "cancellable": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "event": {
+        "live": {
+          "tools": {
+            "c1": {
+              "status": 2,
+              "turnId": "t1",
+              "cancellable": true,
+              "output": "1 failing"
+            }
+          }
+        }
+      }
+    },
+    {
+      "state": {
+        "info": {
+          "sessionId": "s1",
+          "agent": {
+            "id": "claude-code",
+            "name": "Claude Code",
+            "version": "2.1.341",
+            "adapterVersion": "0.7.0"
+          },
+          "folder": "/work/app",
+          "startedAt": "1796900000000",
+          "state": {
+            "status": 2
+          },
+          "deliveries": [
+            2,
+            3,
+            4
+          ]
+        },
+        "entries": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the failing test",
+              "from": 1
+            },
+            "turnId": "t1",
+            "at": "1796900001000"
+          },
+          {
+            "id": "a1",
+            "parent": "u1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 2,
+                  "text": "The test expects 3."
+                },
+                {
+                  "kind": 1,
+                  "text": "I'll run it."
+                }
+              ],
+              "stopReason": 1
+            },
+            "turnId": "t1"
+          },
+          {
+            "id": "c1",
+            "parent": "a1",
+            "call": {
+              "name": "Bash",
+              "kind": 6,
+              "summary": "npm test",
+              "input": "npm test"
+            },
+            "turnId": "t1"
+          }
+        ],
+        "leaf": "c1",
+        "live": {
+          "tools": {
+            "c1": {
+              "status": 2,
+              "turnId": "t1",
+              "cancellable": true,
+              "output": "1 failing"
+            }
+          }
+        }
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "u1"
+          },
+          {
+            "id": "a1"
+          },
+          {
+            "id": "c1",
+            "running": true
+          }
+        ],
+        "missing": ""
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "x1",
+              "parent": "c1",
+              "result": {
+                "callId": "c1",
+                "status": 4,
+                "output": "1 failing\n"
+              },
+              "turnId": "t1"
+            }
+          ],
+          "live": {}
+        }
+      }
+    },
+    {
+      "event": {
+        "info": {
+          "sessionId": "s1",
+          "agent": {
+            "id": "claude-code",
+            "name": "Claude Code",
+            "version": "2.1.341",
+            "adapterVersion": "0.7.0"
+          },
+          "folder": "/work/app",
+          "startedAt": "1796900000000",
+          "state": {
+            "status": 1,
+            "stopReason": 1
+          },
+          "deliveries": [
+            2,
+            3,
+            4
+          ]
+        }
+      }
+    },
+    {
+      "state": {
+        "info": {
+          "sessionId": "s1",
+          "agent": {
+            "id": "claude-code",
+            "name": "Claude Code",
+            "version": "2.1.341",
+            "adapterVersion": "0.7.0"
+          },
+          "folder": "/work/app",
+          "startedAt": "1796900000000",
+          "state": {
+            "status": 1,
+            "stopReason": 1
+          },
+          "deliveries": [
+            2,
+            3,
+            4
+          ]
+        },
+        "entries": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the failing test",
+              "from": 1
+            },
+            "turnId": "t1",
+            "at": "1796900001000"
+          },
+          {
+            "id": "a1",
+            "parent": "u1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 2,
+                  "text": "The test expects 3."
+                },
+                {
+                  "kind": 1,
+                  "text": "I'll run it."
+                }
+              ],
+              "stopReason": 1
+            },
+            "turnId": "t1"
+          },
+          {
+            "id": "c1",
+            "parent": "a1",
+            "call": {
+              "name": "Bash",
+              "kind": 6,
+              "summary": "npm test",
+              "input": "npm test"
+            },
+            "turnId": "t1"
+          },
+          {
+            "id": "x1",
+            "parent": "c1",
+            "result": {
+              "callId": "c1",
+              "status": 4,
+              "output": "1 failing\n"
+            },
+            "turnId": "t1"
+          }
+        ],
+        "leaf": "x1",
+        "live": {}
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "u1"
+          },
+          {
+            "id": "a1"
+          },
+          {
+            "id": "c1",
+            "result": "x1"
+          }
+        ],
+        "missing": ""
+      }
+    }
+  ]
+}

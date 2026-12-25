@@ -1,0 +1,383 @@
+{
+  "about": "Children are replaced whole by id, ended ones kept with their state until removed. A child with hasEntries has a log of its own, its leaf in childLeaves (empty until its first entry). Its entries carry its childId. Removing a child takes its entries, its leaf and its own children (and theirs). This holder (pircd) holds every child's log.",
+  "steps": [
+    {
+      "event": {
+        "child": {
+          "id": "sub1",
+          "kind": 1,
+          "title": "Run the tests",
+          "detail": "general-purpose",
+          "state": {
+            "status": 2
+          },
+          "canStop": true,
+          "canMessage": true,
+          "hasEntries": true
+        }
+      }
+    },
+    {
+      "event": {
+        "child": {
+          "id": "sub2",
+          "parentId": "sub1",
+          "kind": 1,
+          "title": "Read the logs",
+          "state": {
+            "status": 2
+          },
+          "hasEntries": true
+        }
+      }
+    },
+    {
+      "event": {
+        "child": {
+          "id": "sh1",
+          "kind": 3,
+          "title": "npm run watch",
+          "state": {
+            "status": 2
+          },
+          "outputRef": "out-sh1",
+          "outputSize": "120"
+        }
+      }
+    },
+    {
+      "state": {
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "title": "Run the tests",
+            "detail": "general-purpose",
+            "state": {
+              "status": 2
+            },
+            "canStop": true,
+            "canMessage": true,
+            "hasEntries": true
+          },
+          {
+            "id": "sub2",
+            "parentId": "sub1",
+            "kind": 1,
+            "title": "Read the logs",
+            "state": {
+              "status": 2
+            },
+            "hasEntries": true
+          },
+          {
+            "id": "sh1",
+            "kind": 3,
+            "title": "npm run watch",
+            "state": {
+              "status": 2
+            },
+            "outputRef": "out-sh1",
+            "outputSize": "120"
+          }
+        ],
+        "childLeaves": {
+          "sub1": "",
+          "sub2": ""
+        }
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "m1",
+              "user": {
+                "text": "Run the tests",
+                "from": 1
+              },
+              "childId": "sub1"
+            },
+            {
+              "id": "n1",
+              "parent": "m1",
+              "agent": {
+                "blocks": [
+                  {
+                    "kind": 1,
+                    "text": "All pass."
+                  }
+                ],
+                "stopReason": 1
+              },
+              "childId": "sub1"
+            }
+          ],
+          "childId": "sub1"
+        }
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "m2",
+              "user": {
+                "text": "Read the logs",
+                "from": 1
+              },
+              "childId": "sub2"
+            }
+          ],
+          "childId": "sub2"
+        }
+      }
+    },
+    {
+      "event": {
+        "appended": {
+          "entries": [
+            {
+              "id": "u1",
+              "user": {
+                "text": "Fix the test",
+                "from": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "state": {
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "title": "Run the tests",
+            "detail": "general-purpose",
+            "state": {
+              "status": 2
+            },
+            "canStop": true,
+            "canMessage": true,
+            "hasEntries": true
+          },
+          {
+            "id": "sub2",
+            "parentId": "sub1",
+            "kind": 1,
+            "title": "Read the logs",
+            "state": {
+              "status": 2
+            },
+            "hasEntries": true
+          },
+          {
+            "id": "sh1",
+            "kind": 3,
+            "title": "npm run watch",
+            "state": {
+              "status": 2
+            },
+            "outputRef": "out-sh1",
+            "outputSize": "120"
+          }
+        ],
+        "childLeaves": {
+          "sub1": "n1",
+          "sub2": "m2"
+        },
+        "entries": [
+          {
+            "id": "m1",
+            "user": {
+              "text": "Run the tests",
+              "from": 1
+            },
+            "childId": "sub1"
+          },
+          {
+            "id": "n1",
+            "parent": "m1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "All pass."
+                }
+              ],
+              "stopReason": 1
+            },
+            "childId": "sub1"
+          },
+          {
+            "id": "m2",
+            "user": {
+              "text": "Read the logs",
+              "from": 1
+            },
+            "childId": "sub2"
+          },
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the test",
+              "from": 1
+            }
+          }
+        ],
+        "leaf": "u1"
+      }
+    },
+    {
+      "rows": {
+        "rows": [
+          {
+            "id": "m1"
+          },
+          {
+            "id": "n1"
+          }
+        ],
+        "missing": "",
+        "childId": "sub1"
+      }
+    },
+    {
+      "event": {
+        "child": {
+          "id": "sub1",
+          "kind": 1,
+          "title": "Run the tests",
+          "detail": "general-purpose",
+          "state": {
+            "status": 1,
+            "stopReason": 1
+          },
+          "canStop": true,
+          "canMessage": true,
+          "hasEntries": true
+        }
+      }
+    },
+    {
+      "state": {
+        "children": [
+          {
+            "id": "sub1",
+            "kind": 1,
+            "title": "Run the tests",
+            "detail": "general-purpose",
+            "state": {
+              "status": 1,
+              "stopReason": 1
+            },
+            "canStop": true,
+            "canMessage": true,
+            "hasEntries": true
+          },
+          {
+            "id": "sub2",
+            "parentId": "sub1",
+            "kind": 1,
+            "title": "Read the logs",
+            "state": {
+              "status": 2
+            },
+            "hasEntries": true
+          },
+          {
+            "id": "sh1",
+            "kind": 3,
+            "title": "npm run watch",
+            "state": {
+              "status": 2
+            },
+            "outputRef": "out-sh1",
+            "outputSize": "120"
+          }
+        ],
+        "childLeaves": {
+          "sub1": "n1",
+          "sub2": "m2"
+        },
+        "entries": [
+          {
+            "id": "m1",
+            "user": {
+              "text": "Run the tests",
+              "from": 1
+            },
+            "childId": "sub1"
+          },
+          {
+            "id": "n1",
+            "parent": "m1",
+            "agent": {
+              "blocks": [
+                {
+                  "kind": 1,
+                  "text": "All pass."
+                }
+              ],
+              "stopReason": 1
+            },
+            "childId": "sub1"
+          },
+          {
+            "id": "m2",
+            "user": {
+              "text": "Read the logs",
+              "from": 1
+            },
+            "childId": "sub2"
+          },
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the test",
+              "from": 1
+            }
+          }
+        ],
+        "leaf": "u1"
+      }
+    },
+    {
+      "event": {
+        "childRemoved": {
+          "childId": "sub1"
+        }
+      }
+    },
+    {
+      "state": {
+        "children": [
+          {
+            "id": "sh1",
+            "kind": 3,
+            "title": "npm run watch",
+            "state": {
+              "status": 2
+            },
+            "outputRef": "out-sh1",
+            "outputSize": "120"
+          }
+        ],
+        "entries": [
+          {
+            "id": "u1",
+            "user": {
+              "text": "Fix the test",
+              "from": 1
+            }
+          }
+        ],
+        "leaf": "u1"
+      }
+    }
+  ]
+}

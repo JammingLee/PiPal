@@ -1,0 +1,113 @@
+PiRC
+Copyright (c) 2026 Justino Ltd
+
+PiRC is open source, under three licences by part:
+
+  - MIT (LICENSE): the pi extension (extension/), the code it shares
+    with clients (proto/, protocol/, relay-client/, cases/), the push
+    gateway (relay/cmd/pirc-gateway, relay/internal/gateway), and the
+    rest of the repository.
+  - AGPL-3.0 only: the relay (relay/cmd/pirc-relay, relay/internal/server,
+    relay/internal/registry, relay/internal/hosted) and the web app (web/). Each directory has
+    the licence as LICENSE and its notice as COPYRIGHT.
+  - GPL-3.0 only: the mobile app (app/; app/LICENSE, app/COPYRIGHT).
+
+The name PiRC and its icon are Justino Ltd's marks, which the licences
+do not cover (TRADEMARKS.md). PiPal is an independent modified distribution,
+not affiliated with or endorsed by Justino Ltd. PiPal modifications were made
+in 2026 by the PiPal project contributors.
+
+Code adapted from other projects
+--------------------------------
+
+Anything adapted keeps its project's copyright notice and is listed here
+and in docs/design.md, section 11, with the upstream commit it came from.
+
+Nothing at present.
+
+Test vectors from other projects
+--------------------------------
+
+cases/noise/ holds Noise test vectors copied unchanged, each file naming
+its source, commit and licence:
+
+  - cacophony.json: from cacophony
+    (https://github.com/haskell-cryptography/cacophony),
+    vectors/cacophony.txt at 8ee9d41e34a1a596cfa3ab12aa4069ff87dc1247,
+    the IK and XXpsk3 vectors for 25519, ChaChaPoly and SHA512. Released
+    into the public domain (the Unlicense).
+  - snow.json: from snow (https://github.com/mcginty/snow),
+    tests/vectors/snow.txt at 8ac60f51cfe3e010c84f0a454cc575ad9204fa12
+    (version 0.10.0), the IK vector for 25519, ChaChaPoly and SHA512.
+    Copyright (c) 2021 Jake McGinty. MIT OR Apache-2.0, taken under MIT:
+    cases/noise/snow.LICENSE.
+
+Third-party code in PiRC's releases
+-----------------------------------
+
+The relay's and the gateway's binaries and the JavaScript bundles include code from the projects
+below. A bundle or binary does not keep their source headers, so their
+licences are reproduced in full under third_party/, and every release
+carries the ones that apply to it.
+
+pirc-relay (Go):
+  - The Go standard library, Copyright 2009 The Go Authors.
+    BSD-3-Clause, with a patent grant: third_party/go/
+  - golang.org/x/crypto, net and text, as vendored by the Go standard
+    library, Copyright 2009 The Go Authors. BSD-3-Clause:
+    third_party/golang.org-x/
+  - github.com/coder/websocket 1.8.15, Copyright (c) 2025 Coder. ISC:
+    third_party/coder-websocket/
+  - github.com/pires/go-proxyproto 0.11.0, Copyright 2016 Paulo Pires.
+    Apache-2.0: third_party/pires-go-proxyproto/
+  - google.golang.org/protobuf 1.36.12, Copyright (c) 2018 The Go
+    Authors. BSD-3-Clause, with a patent grant: third_party/go-protobuf/
+  - rsc.io/qr 0.2.0, Copyright (c) 2009 The Go Authors. BSD-3-Clause:
+    third_party/rsc-qr/
+
+pirc-gateway (Go): the Go standard library and golang.org/x, as for
+pirc-relay above; no other module.
+
+The pi extension (a JavaScript bundle):
+  - @bufbuild/protobuf 2.16.0, Copyright 2021-2026 Buf Technologies, Inc.
+    Apache-2.0; parts Copyright 2008 Google Inc., BSD-3-Clause:
+    third_party/bufbuild-protobuf/
+  - ws 8.22.0, Copyright (c) 2011 Einar Otto Stangvik, (c) 2013 Arnout
+    Kazemier and contributors, (c) 2016 Luigi Pinca and contributors. MIT:
+    third_party/ws/
+  - libsodium-wrappers-sumo and libsodium-sumo 0.8.4 (libsodium.js),
+    Copyright (c) 2015-2026 Ahmad Ben Mrad, Frank Denis and Ryan Lester,
+    with the libsodium it carries, Copyright (c) 2013-2026 Frank Denis.
+    ISC: third_party/libsodium-js/
+  - uqr 0.1.3, Copyright (c) Project Nayuki, (c) 2023 Anthony Fu. MIT:
+    third_party/uqr/
+
+The web app (its server's JavaScript bundle and its page): far more
+packages, so each build lists those it carries, with every licence in
+full, in a file written from the bundle itself (sh/licenses.ts): the
+release's third-party-licenses.txt for the server, and
+page/third-party-licenses.txt for the page, which the server also serves
+at /third-party-licenses.txt to every browser it sends the page to.
+
+The mobile app (app/): its Dart and Flutter packages, among them image,
+re_highlight, mobile_scanner, qr, cryptography and sodium (whose licence
+file carries that of libsodium, which it builds into the app), and
+Flutter's engine
+and framework, each with its licence in full, are listed in the NOTICES file that
+Flutter's build writes from the packages themselves and ships inside every
+build of the app (flutter_assets/NOTICES.Z, read by the framework's
+LicenseRegistry). The Android libraries Gradle adds (AndroidX, Play Integrity,
+ML Kit's barcode scanning, Kotlin's coroutines and what
+they bring in), which that file leaves out, are listed with their
+licences in full in a file each Android release build writes from its own
+dependencies (app/android/app/build.gradle.kts, the texts in
+app/android/notices/), shipped in the app as pirc/android_notices.json
+and shown on the same Licences page.
+
+The iOS notification extension (app/ios/PircNotices) builds in two Swift
+packages: SwiftProtobuf 1.39.0, Copyright Apple Inc. and the project
+authors, Apache-2.0 with its Runtime Library Exception, under which the
+binary needs no attribution; and swift-sodium at fbe072d, Copyright (c)
+2014-2026 Frank Denis, ISC, with the libsodium 1.0.22 it carries, under
+the same licence from the same author, whose text the app's Licences page
+shows with the Dart sodium package's.

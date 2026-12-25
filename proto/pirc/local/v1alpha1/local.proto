@@ -1,0 +1,419 @@
+syntax = "proto3";
+
+// The local link between a pi and its computer's pircd (docs/design.md,
+// section 4), over a Unix socket only the person's own user can open. No
+// token, handshake or encryption of its own: whatever can open the socket
+// already runs as the person and can read the account's keys.
+//
+// Each frame is a 4-byte big-endian length, then a PiFrame (pi to pircd)
+// or a PircdFrame (pircd to pi). A pi's first frame is its hello; pircd
+// answers with a welcome or a refusal.
+//
+// Version 1 is pircd's life only: the pi keeps its own relay connection.
+// Version 2 adds the sessions: pircd carries the pi's sessions on its one
+// relay connection, sealing each announcement and notice from what the pi
+// sends unsealed, and passes clients' requests to the pi that runs the
+// session named. Version 3 adds launching: each pi reports what launching
+// beside it needs (LaunchReport), and pircd answers clients' Launch and
+// CheckFolder itself, passing ListPastSessions to a pi. Version 4 is the
+// agent-neutral session model (pirc.v2alpha1, session.proto): any agent's
+// adapter (the pi extension, the Claude Code and Codex bridges) says which
+// agent it runs (Manifest), sends each session whole when it connects
+// (Snapshot) and then its events (Events), and carries out clients'
+// commands (Command, answered by CommandReply). A frame of a later version
+// is never sent to a pi that negotiated an earlier one. "A pi" in these
+// comments is any adapter from version 4 on.
+package pirc.local.v1alpha1;
+
+import "pirc/v2alpha1/computer.proto";
+import "pirc/v2alpha1/session.proto";
+
+// From a pi.
+message PiFrame {
+  oneof kind {
+    PiHello hello = 1;
+    Ping ping = 2;
+    Pong pong = 3;
+    StatusRequest status = 4;
+    // Version 2.
+    Announce announce = 5;
+    SessionGone session_gone = 6;
+    Broadcast broadcast = 7;
+    Reply reply = 8;
+    AccountChanged account_changed = 9;
+    // Version 3.
+    LaunchReport report = 10;
+    // Version 4.
+    Manifest manifest = 11;
+    Snapshot snapshot = 12;
+    Events events = 13;
+    CommandReply command_reply = 14;
+    HistoryPage history_page = 15;
+    PastSessionsReply past_sessions_reply = 16;
+    KeptReplies kept_replies = 17;
+  }
+}
+
+// The answers a pi kept for clients' repeats of their changes, sent as it
+// starts carrying its sessions on the session model (after a /reload from
+// code without it): pircd answers such a repeat from them, for as long as
+// it keeps its own answers, rather than run it again. A pircd without it
+// ignores it.
+message KeptReplies {
+  repeated KeptReply replies = 1;
+}
+
+message KeptReply {
+  string session_id = 1;
+  bytes client_key = 2;
+  string request_id = 3;
+  // A pirc.v1alpha1.SessionMessage.
+  bytes message = 4;
+}
+
+// From pircd.
+message PircdFrame {
+  oneof kind {
+    PircdWelcome welcome = 1;
+    Refused refused = 2;
+    Ping ping = 3;
+    Pong pong = 4;
+    Stop stop = 5;
+    PircdStatus status = 6;
+    // Version 2.
+    RelayState relay = 7;
+    Request request = 8;
+    Pushed pushed = 9;
+    // Version 4.
+    Command command = 10;
+    SnapshotRequest snapshot_request = 11;
+    HistoryRequest history_request = 12;
+    PastSessionsRequest past_sessions_request = 13;
+  }
+}
+
+// The range of local-protocol versions the pi speaks; pircd uses the
+// highest both do.
+message PiHello {
+  uint32 min_version = 1;
+  uint32 max_version = 2;
+  // The pi process's instance, as it announces its sessions.
+  string instance_id = 3;
+  string extension_version = 4;
+  uint32 pid = 5;
+}
+
+// The version chosen, and what this pircd serves: a pi whose own account
+// files name another account or key refuses it.
+message PircdWelcome {
+  uint32 version = 1;
+  bytes account_id = 2;
+  bytes signing_key = 3;
+  string pircd_version = 4;
+  // pircd's own instance on the relay, kept across its restarts.
+  string instance_id = 5;
+  uint32 pid = 6;
+  // Version 4: the minor version of pirc.v2alpha1 pircd applies. An
+  // adapter sends no event kind or field of a later minor (channel.proto,
+  // ClientHello.minor).
+  uint32 minor = 7;
+}
+
+// No version in common: the pi connects directly and says which side to
+// update.
+message Refused {
+  uint32 min_version = 1;
+  uint32 max_version = 2;
+  string reason = 3;
+}
+
+// Either side pings; the other answers with the same id.
+message Ping {
+  uint64 id = 1;
+}
+
+message Pong {
+  uint64 id = 1;
+}
+
+// pircd is going, and what each pi should do next.
+message Stop {
+  StopReason reason = 1;
+  string detail = 2;
+}
+
+enum StopReason {
+  STOP_REASON_UNSPECIFIED = 0;
+  // A newer pircd, a restart: connect again, starting one if none answers.
+  STOP_REASON_RECONNECT = 1;
+  // The computer left the account or was removed: start none.
+  STOP_REASON_STOP = 2;
+  // pircd is turned off: connect directly.
+  STOP_REASON_DIRECT = 3;
+}
+
+message StatusRequest {}
+
+message PircdStatus {
+  string version = 1;
+  // When this pircd started, in milliseconds since the epoch.
+  uint64 started_ms = 2;
+  uint32 pis = 3;
+  uint32 channels = 4;
+  uint32 pid = 5;
+}
+
+// --- Version 2 ------------------------------------------------------------
+
+// A session this pi runs, and its state now: sent when it starts, on every
+// change, and again whenever the pi connects. pircd keeps the newest of
+// each session, seals it to every client and its notice to every phone,
+// and announces it, now and at every login and newer list.
+message Announce {
+  string session_id = 1;
+  // A pirc.v1alpha1.SessionAnnouncement.
+  bytes announcement = 2;
+  // The number of the newest notice already pushed to the phones (by this
+  // pircd, an earlier one, or the pi itself connected directly): pircd
+  // asks for a push only for a newer notice, and not when the session's
+  // notifications are muted.
+  uint64 pushed = 3;
+}
+
+// The session ended in this pi: /new, /resume, quit.
+message SessionGone {
+  string session_id = 1;
+}
+
+// A session's message for every client watching it.
+message Broadcast {
+  string session_id = 1;
+  // A pirc.v1alpha1.SessionMessage.
+  bytes message = 2;
+}
+
+// A client's request for a session of this pi.
+message Request {
+  // pircd's, to match the reply.
+  uint64 id = 1;
+  string session_id = 2;
+  // The client's signing key: requests are idempotent per client.
+  bytes client_key = 3;
+  // A pirc.v1alpha1.SessionMessage.
+  bytes message = 4;
+}
+
+// The answer to a Request, once; none for a piece of an attachment.
+message Reply {
+  uint64 id = 1;
+  bytes message = 2;
+}
+
+// The pi joined or left an account (/pirc join, /pirc leave): pircd
+// checks the account folder now rather than at its next check.
+message AccountChanged {}
+
+// pircd's relay connection: sent after the welcome and on every change.
+message RelayState {
+  RelayMode mode = 1;
+  // As /pirc status says it: "connecting", "ready", "offline"...
+  string state = 2;
+  string reason = 3;
+  // The relay's origin, and the newest list's counter held.
+  string origin = 4;
+  uint64 list_counter = 5;
+}
+
+enum RelayMode {
+  RELAY_MODE_UNSPECIFIED = 0;
+  // pircd carries this pi's sessions (also while it is still logging in).
+  RELAY_MODE_CARRIED = 1;
+  // The relay takes no host endpoints: the pi connects directly, as with
+  // version 1, until pircd says CARRIED.
+  RELAY_MODE_DIRECT = 2;
+}
+
+// A notice went to the relay with push: the pi keeps the number, and
+// says it in its next Announce, so that a notice is pushed once across
+// pircd's restarts.
+message Pushed {
+  string session_id = 1;
+  uint64 number = 2;
+}
+
+// --- Version 3 ------------------------------------------------------------
+
+// What launching beside this pi needs, sent after the welcome and whenever
+// it changes: pircd launches every new agent, beside a pi's group or in a
+// background Rex or tmux session, with the command and settings the newest
+// report gives (docs/design.md, section 4, "Launching"). The Rex fields
+// came later within version 3: a pircd before them takes such a pi as in
+// no multiplexer.
+message LaunchReport {
+  // Where the pi runs, when in a multiplexer: one at most, Rex first.
+  TmuxPane tmux = 1;
+  HerdrPane herdr = 2;
+  RexPane rex = 8;
+  // The command that runs pi now (runnable()), each part a full path.
+  repeated string command = 3;
+  // The pi's PATH and SHELL, which a service's bare environment lacks.
+  string path = 4;
+  string shell = 5;
+  // Its PI_* and PIRC_* settings, as a new pi gets them (launchEnv): no
+  // PIRC_TOKEN, PIRC_LAUNCH or PI_CODING_AGENT.
+  map<string, string> env = 6;
+  // TMUX_TMPDIR, when set: where the person's default tmux server is.
+  string tmux_tmpdir = 7;
+  // REX_SERVER, when set: the Rex server a background session opens on,
+  // else Rex's default one.
+  string rex_server = 9;
+  // The agent's own process (pi's; Claude Code's, not its bridge's), which
+  // a restart or a move to another multiplexer stops; 0 when not known.
+  uint32 agent_pid = 10;
+}
+
+message TmuxPane {
+  // The server's socket ($TMUX's first part) and the pi's pane.
+  string socket = 1;
+  string pane = 2;
+  // The session and window the pane is in, as tmux names them now.
+  string session = 3;
+  string window = 4;
+}
+
+// The pi's block in Rex, only when the pi runs in it: all by Rex's IDs,
+// which a rename or a move leaves as they are.
+message RexPane {
+  // The server's address, as it gives it ("unix:///...").
+  string server = 1;
+  string block = 2;
+  string session_id = 3;
+  // The session's and tab's labels now, for words only.
+  string session = 4;
+  string window = 5;
+}
+
+message HerdrPane {
+  string socket = 1;
+  string pane = 2;
+  // The workspace the pane is in, by ID.
+  string workspace = 3;
+}
+
+// --- Version 4 ------------------------------------------------------------
+
+// Which agent this adapter runs, sent once after the welcome, before any
+// Snapshot. pircd and the clients know an agent from this alone: nothing
+// per agent is written in either.
+message Manifest {
+  // pirc.v2alpha1.Agent: its id ("pi", "claude-code", "codex"), name, the
+  // agent's version and the adapter's.
+  pirc.v2alpha1.Agent agent = 1;
+  // How pircd starts a new session of this agent, when it can: the
+  // command, each part a full path, and its environment. Empty: pircd
+  // cannot launch it.
+  repeated string launch_command = 2;
+  map<string, string> launch_env = 3;
+  // Arguments added to launch_command to name the session, and to resume a
+  // past one: "{}" stands for the value. Empty: not offered.
+  repeated string name_args = 4;
+  repeated string resume_args = 5;
+  // A command that, run once, lists the agent's past sessions when none of
+  // its sessions is running: it connects to pircd as an adapter, answers
+  // one ListPastSessions, and exits. Empty: past sessions are listed only
+  // while one of the agent's sessions runs.
+  repeated string catalogue_command = 6;
+  // The minor version of pirc.v2alpha1 the adapter speaks.
+  uint32 minor = 8;
+  // The agent has no terminal of its own (an ACP agent): pircd starts
+  // launch_command as its own child, through no launcher, and its sessions
+  // have no place.
+  bool headless = 7;
+}
+
+// A session whole: sent for each session the adapter runs when it
+// connects or reconnects (pircd may have restarted and kept nothing), when
+// a session starts, and in answer to a SnapshotRequest. pircd replaces
+// what it held of the session with it.
+message Snapshot {
+  string session_id = 1;
+  pirc.v2alpha1.SessionState state = 2;
+  // The number of the newest notice already pushed (Announce.pushed).
+  uint64 pushed = 3;
+  reserved 4;
+  // The SnapshotRequest answered, else 0.
+  uint64 request_id = 5;
+  // A snapshot over one frame is cut into parts, each a SessionState with
+  // more of the entries: this is not the last. Parts after the first carry
+  // entries only.
+  bool more = 6;
+}
+
+// A session's events, in order, applied by pircd to what it holds and
+// passed to the clients that watch it. A session's events follow its
+// Snapshot; an Ended event is its last.
+message Events {
+  string session_id = 1;
+  repeated pirc.v2alpha1.SessionEvent events = 2;
+}
+
+// A client's command for a session of this adapter.
+message Command {
+  // pircd's, to match the reply.
+  uint64 id = 1;
+  string session_id = 2;
+  // The client's signing key: commands are idempotent per client.
+  bytes client_key = 3;
+  // The client as UserMessage.client and RequestClosed.answered_by name it.
+  string client = 4;
+  // A Prompt's attachments carry their whole bytes inline (Upload).
+  pirc.v2alpha1.SessionCommand command = 5;
+}
+
+// The answer to a Command, once.
+message CommandReply {
+  uint64 id = 1;
+  pirc.v2alpha1.SessionReply reply = 2;
+}
+
+// pircd asks for a session whole again (its copy is in doubt), or for
+// every session when session_id is empty.
+message SnapshotRequest {
+  uint64 id = 1;
+  string session_id = 2;
+}
+
+// Entries pircd does not hold, for a client scrolling back: the page of
+// the path up to `upto` (channel.proto's Older).
+message HistoryRequest {
+  uint64 id = 1;
+  string session_id = 2;
+  // The entry the client lacks; the page ends with it.
+  string upto = 8;
+  uint32 limit = 4;
+  reserved 3, 5, 6, 7;
+}
+
+message HistoryPage {
+  uint64 id = 1;
+  // As channel.proto's Page. No entries: the adapter does not hold `upto`
+  // (an entry of an earlier run of it), and pircd refuses the Older, 4.
+  pirc.v2alpha1.Page page = 6;
+  reserved 2, 3, 5;
+}
+
+// A client's ListPastSessions, for this adapter's agent: asked of a
+// running adapter, or of one pircd started by Manifest.catalogue_command,
+// which exits after its reply.
+message PastSessionsRequest {
+  uint64 id = 1;
+  pirc.v2alpha1.ListPastSessions list = 2;
+}
+
+message PastSessionsReply {
+  uint64 id = 1;
+  oneof result {
+    pirc.v2alpha1.PastSessions sessions = 2;
+    pirc.v2alpha1.Rejection rejected = 3;
+  }
+}
