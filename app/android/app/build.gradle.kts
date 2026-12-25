@@ -35,7 +35,7 @@ android {
     }
 
     defaultConfig {
-        buildConfigField("String", "PIRC_NTFY_BASE_URL", "\"${pircNtfyBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        manifestPlaceholders["pipalNtfyBaseUrl"] = pircNtfyBaseUrl
         manifestPlaceholders["usesCleartextTraffic"] = pircNtfyBaseUrl.startsWith("http://").toString()
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "dev.pirc.app"

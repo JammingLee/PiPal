@@ -106,10 +106,10 @@ class KeyStore(context: Context, private val activity: () -> FragmentActivity?) 
             }
         } catch (e: InvalidAlgorithmParameterException) {
             // No screen lock to ask with.
-            return result.error("no-passcode", "Set a screen lock on this phone to lock PiRC", null)
+            return result.error("no-passcode", "Set a screen lock on this phone to lock PiPal", null)
         }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
-        use(cipher, if (asks) "Lock PiRC" else null, result, failed = { forget(relay, kind, slot) }) {
+        use(cipher, if (asks) "Lock PiPal" else null, result, failed = { forget(relay, kind, slot) }) {
             // Whole or not at all: written beside it, then moved in.
             val f = file(relay, kind, slot)
             val part = File(dir, f.name + ".part")
@@ -127,7 +127,7 @@ class KeyStore(context: Context, private val activity: () -> FragmentActivity?) 
         val bytes = f.readBytes()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, 12)) }
         val info = SecretKeyFactory.getInstance(key.algorithm, "AndroidKeyStore").getKeySpec(key, KeyInfo::class.java) as KeyInfo
-        val prompt = if (info.isUserAuthenticationRequired) reason.ifEmpty { "Unlock PiRC" } else null
+        val prompt = if (info.isUserAuthenticationRequired) reason.ifEmpty { "Unlock PiPal" } else null
         use(cipher, prompt, result) { it.doFinal(bytes, 12, bytes.size - 12) }
     }
 

@@ -5,7 +5,6 @@
 // the notifications. No Google/FCM and no ntfy Android app is needed.
 package dev.pirc.platform
 
-import dev.pirc.app.BuildConfig
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -33,7 +32,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val PREFS = "dev.pirc.push"
-private fun ntfyWs(): String = BuildConfig.PIRC_NTFY_BASE_URL.replace(Regex("^http"), "ws")
+private fun ntfyWs(context: Context): String = ntfyBaseUrl(context).replace(Regex("^http"), "ws")
 private const val CHANNEL = "push-service"
 private const val NOTIF_ID = 0x9125
 
@@ -57,7 +56,7 @@ class PircPushService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        if (BuildConfig.PIRC_NTFY_BASE_URL.isBlank()) {
+        if (ntfyBaseUrl(applicationContext).isBlank()) {
             stopSelf()
             return
         }
@@ -74,7 +73,7 @@ class PircPushService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (BuildConfig.PIRC_NTFY_BASE_URL.isBlank()) {
+        if (ntfyBaseUrl(applicationContext).isBlank()) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -113,7 +112,7 @@ class PircPushService : Service() {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val topic = prefs.getString("topic", null) ?: return
         ws?.cancel()
-        val req = Request.Builder().url("${ntfyWs()}/$topic/ws").build()
+        val req = Request.Builder().url("${ntfyWs(applicationContext)}/$topic/ws").build()
         ws = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 retryMs = 5_000L

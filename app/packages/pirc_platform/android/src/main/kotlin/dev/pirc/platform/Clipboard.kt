@@ -31,7 +31,7 @@ class Clipboard(private val context: Context, private val channel: MethodChannel
         when (call.method) {
             "copySecret" -> {
                 val text = call.argument<String>("text") ?: return result.error("args", "no text", null)
-                val clip = ClipData.newPlainText("PiRC", text)
+                val clip = ClipData.newPlainText("PiPal", text)
                 clip.description.extras = PersistableBundle().apply {
                     // ClipDescription.EXTRA_IS_SENSITIVE from Android 13; the same key
                     // before it, which older versions ignore.

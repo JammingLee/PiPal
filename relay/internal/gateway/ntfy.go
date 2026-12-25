@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -31,10 +32,11 @@ func (n *NtfySender) Send(ctx context.Context, t Target) error {
 	target := t.Token
 	if n.Local != "" {
 		if u, err := url.Parse(t.Token); err == nil {
-			// Only the local/private ntfy host is rewritten; an external
+			// Only private/local ntfy hosts are rewritten; an external
 			// endpoint (e.g. ntfy.sh) is reached as given.
-			switch u.Hostname() {
-			case "127.0.0.1", "localhost", "100.121.33.116":
+			addr, err := netip.ParseAddr(u.Hostname())
+			local := err == nil && (addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast())
+			if local || u.Hostname() == "localhost" {
 				if base, err := url.Parse(n.Local); err == nil {
 					u.Scheme, u.Host = base.Scheme, base.Host
 					target = u.String()

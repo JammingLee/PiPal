@@ -1,6 +1,5 @@
 package dev.pirc.platform
 
-import dev.pirc.app.BuildConfig
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -12,7 +11,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         val prefs = context.getSharedPreferences("dev.pirc.push", Context.MODE_PRIVATE)
-        if (BuildConfig.PIRC_NTFY_BASE_URL.isBlank() || prefs.getString("topic", null) == null) return
+        if (ntfyBaseUrl(context).isBlank() || prefs.getString("topic", null) == null) return
         try {
             ContextCompat.startForegroundService(context, Intent(context, PircPushService::class.java))
         } catch (_: Exception) {

@@ -195,7 +195,7 @@ public enum HostedFetch {
             seen[key] = ordering
             if had == nil, since.map({ ordering <= ($0 > firstSightSlackMs ? $0 - firstSightSlackMs : 0) }) ?? true { continue }
             let title = [body.sessionName, body.computerName].filter { !$0.isEmpty }.joined(separator: " · ")
-            notes.append(Note(session: Session.id(hostKey: ref.hostKey, instanceID: ref.instanceID), title: cut(title.isEmpty ? "PiRC" : title, 80), body: body.notice.isEmpty ? "Finished" : body.notice))
+            notes.append(Note(session: Session.id(hostKey: ref.hostKey, instanceID: ref.instanceID), title: cut(title.isEmpty ? "PiPal" : title, 80), body: body.notice.isEmpty ? "Finished" : body.notice))
         }
         return (notes, seen)
     }

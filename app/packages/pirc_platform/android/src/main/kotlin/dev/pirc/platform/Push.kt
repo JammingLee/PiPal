@@ -4,7 +4,6 @@
 // person tapped. Posting works without an activity, from a wake too.
 package dev.pirc.platform
 
-import dev.pirc.app.BuildConfig
 
 import android.Manifest
 import android.app.NotificationChannel
@@ -47,12 +46,12 @@ class Push(private val context: Context, private val activity: () -> android.app
             )
             "ask" -> ask(result)
             "token" -> {
-                if (BuildConfig.PIRC_NTFY_BASE_URL.isBlank()) {
+                if (ntfyBaseUrl(context).isBlank()) {
                     result.success(null)
                 } else {
                     ensureService()
                     val topic = topic()
-                    result.success(mapOf("platform" to "ntfy", "token" to "${BuildConfig.PIRC_NTFY_BASE_URL}/$topic"))
+                    result.success(mapOf("platform" to "ntfy", "token" to "${ntfyBaseUrl(context)}/$topic"))
                 }
             }
             "post" -> {
