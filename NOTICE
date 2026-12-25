@@ -17,6 +17,14 @@ do not cover (TRADEMARKS.md). PiPal is an independent modified distribution,
 not affiliated with or endorsed by Justino Ltd. PiPal modifications were made
 in 2026 by the PiPal project contributors.
 
+Brand asset
+-----------
+
+The PiPal launcher icon is derived from the pi logo in earendil-works/pi
+(apps/roam-mac/App/AppIcon.icon/Assets/pi-logo.svg), Copyright (c) 2026
+Earendil Inc., used under the MIT licence. The source SVG, provenance, and
+licence text are in assets/branding/.
+
 Code adapted from other projects
 --------------------------------
 

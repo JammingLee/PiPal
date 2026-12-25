@@ -2,7 +2,7 @@
 
 This source tree is prepared for an independent public PiPal repository. Before publishing:
 
-- [ ] Confirm the right to redistribute `assets/branding/pipal-icon.png` and add an explicit asset licence in `assets/branding/PROVENANCE.md`.
+- [x] Record the MIT-licensed pi logo source and copyright in `assets/branding/`.
 - [ ] Choose the public repository URL and add it to release/source-offer documentation.
 - [ ] Keep the original MIT, GPL, AGPL, copyright, and third-party notices intact.
 - [ ] Publish only this directory, never the parent PiPal workspace (it contains private credentials and backups).
