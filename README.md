@@ -1,5 +1,7 @@
 # PiPal
 
+[English](README.md) · [简体中文](README.zh-CN.md)
+
 PiPal is an independent, modified distribution of [PiRC](https://github.com/pirc-dev/pirc), based on the **v0.7.0** release. It lets an Android phone view and control [pi](https://pi.dev) coding-agent sessions through a self-hosted relay over Tailscale.
 
 PiPal is not affiliated with or endorsed by PiRC or Justino Ltd. PiRC names and icons remain their owners' trademarks; see [TRADEMARKS.md](TRADEMARKS.md).
